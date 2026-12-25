@@ -4,6 +4,15 @@ A non-Euclidean voxel sandbox **in space**. Minecraft-style block breaking and b
 
 *Nothing here is the size it looks.*
 
+## The space sandbox
+
+The game **starts in space**, piloting the survey ship Wren around the Meridian star system:
+
+- A sun with glow, a deep starfield, and **voxel planets in orbit** — each a real spherical block world you can mine and build on
+- Fly with **WASD + Space/Ctrl**, **Shift** to boost
+- Approach a planet → **E** to land with **curved gravity** (walk all the way around it)
+- **F** on a surface to take off, **P** to toggle planet/flat world, **L** for a **Slip lane** to a new system layout
+
 ## Quickstart
 
 Requires Node.js 18+.
@@ -45,23 +54,30 @@ src/
     editor.js       shared raycast break/place logic
   planet/
     planet.js       spherical voxel planet generation + meshing
+  space/
+    system.js       star system: sun, orbiting voxel planets, Slip lanes
+    stars.js        deep starfield
+    sprites.js      canvas text/glow sprites
+  ship/
+    ship.js         ship flight model + cockpit view
   player/
     controls.js     flat first-person movement, collision, mining/placing
     planet-controls.js  spherical gravity, curved horizon, collision
   ui/
-    hud.js          hotbar and messages
+    hud.js          hotbar, messages, landing prompts
 tests/
   smoke.js          world generation, meshing, break/place, collision
   meshing.js        face winding, culling rules, normals
   planet.js         planet generation and outward face orientation
+  system.js         star system orbits, landing detection, Slip lanes
 ```
 
-Run tests: `node tests/smoke.js && node tests/meshing.js && node tests/planet.js`
+Run tests: `node tests/smoke.js && node tests/meshing.js && node tests/planet.js && node tests/system.js`
 
 ## Roadmap (sequential PRs)
 
 1. ~~Framework + voxel world on foot~~ (PR #8)
 2. ~~Culling fixes~~ (PR #9)
-3. **This PR** — voxel planet builder with curved gravity
-4. Space — board a ship, fly between voxel planets orbiting a sun
+3. ~~Voxel planet builder with curved gravity~~ (PR #10)
+4. **This PR** — space sandbox: star system, ship flight, landing on orbiting voxel planets
 5. Non-Euclidean geometry — loop worlds, fold portals, space wormholes

@@ -2,7 +2,17 @@ export class HUD {
   constructor() {
     this.hotbarEl = document.getElementById('hotbar');
     this.messageEl = document.getElementById('message');
+    this.promptEl = document.getElementById('prompt');
     this.messageTimer = null;
+  }
+
+  prompt(text) {
+    if (text) {
+      this.promptEl.innerHTML = text;
+      this.promptEl.classList.add('visible');
+    } else {
+      this.promptEl.classList.remove('visible');
+    }
   }
 
   setHotbar(names, selected) {
