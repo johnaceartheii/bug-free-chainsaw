@@ -50,6 +50,7 @@
       text-align: center;
     }
     #compass .needle { color: #d4a853; }
+    #compass #compass-needle { display: inline-block; }
     #location {
       position: absolute; bottom: 1.5rem; left: 1.5rem;
       color: rgba(255,255,255,0.5); font-size: 0.85rem; font-style: italic;
@@ -226,7 +227,7 @@
   
   <div id="hud">
     <div id="crosshair"></div>
-    <div id="compass">N&nbsp;&nbsp;<span class="needle">◆</span>&nbsp;&nbsp;E</div>
+    <div id="compass"><span id="compass-card">N</span>&nbsp;·&nbsp;<span id="compass-deg">0°</span>&nbsp;<span class="needle" id="compass-needle">◆</span></div>
     <div id="location">The Loop — Loop World</div>
     <div id="stats">
       WILDNESS <span class="value" id="wildness-value">100</span><br>
@@ -1050,38 +1051,74 @@
       }
     }
     
-    // ===== Skiff mesh =====
+    // ===== Spaceship (Wren) =====
     const skiffGroup = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.6, metalness: 0.3 });
-    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 2.5, 4, 8), hullMat);
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xb0a890, roughness: 0.5, metalness: 0.4 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xd4a853, roughness: 0.5, metalness: 0.3 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.4, metalness: 0.6 });
+    
+    // Fuselage
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.7, 3.5, 4, 12), hullMat);
     hull.rotation.x = Math.PI / 2;
     hull.castShadow = true;
     skiffGroup.add(hull);
     
+    // Nose cone
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.4, 12), accentMat);
+    nose.rotation.x = -Math.PI / 2;
+    nose.position.z = -2.9;
+    skiffGroup.add(nose);
+    
+    // Cockpit canopy
     const cockpit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x2a3a4a, roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0.7 })
+      new THREE.SphereGeometry(0.55, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x2a3a4a, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.8 })
     );
-    cockpit.position.set(0, 0.5, -0.3);
+    cockpit.position.set(0, 0.45, -0.9);
     skiffGroup.add(cockpit);
     
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 0.7 });
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.8), wingMat);
-    wingL.position.set(-1.2, 0, 0.5);
-    const wingR = wingL.clone();
-    wingR.position.x = 1.2;
-    skiffGroup.add(wingL, wingR);
+    // Wing
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 1.1), hullMat);
+    wing.position.set(0, -0.1, 0.7);
+    wing.castShadow = true;
+    skiffGroup.add(wing);
     
-    const engineGlow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.3, 12),
-      new THREE.MeshBasicMaterial({ color: 0x6abfff })
-    );
-    engineGlow.position.set(0, 0, 1.6);
-    skiffGroup.add(engineGlow);
+    // Wing stripes
+    const stripeL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 1.12), accentMat);
+    stripeL.position.set(-1.2, -0.1, 0.7);
+    const stripeR = stripeL.clone();
+    stripeR.position.x = 1.2;
+    skiffGroup.add(stripeL, stripeR);
     
-    const skiffLight = new THREE.PointLight(0x6abfff, 1, 8);
-    skiffLight.position.set(0, 0, 1.8);
+    // Wingtip navigation lights (red port, green starboard)
+    const navL = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff4a4a }));
+    navL.position.set(-1.7, -0.05, 0.7);
+    const navR = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0x4aff6a }));
+    navR.position.set(1.7, -0.05, 0.7);
+    skiffGroup.add(navL, navR);
+    
+    // Engine nacelles with exhaust glow
+    for (const sx of [-0.95, 0.95]) {
+      const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.6, 10), darkMat);
+      nacelle.rotation.x = Math.PI / 2;
+      nacelle.position.set(sx, -0.05, 1.5);
+      skiffGroup.add(nacelle);
+      const exhaust = new THREE.Mesh(
+        new THREE.CircleGeometry(0.26, 12),
+        new THREE.MeshBasicMaterial({ color: 0x6abfff })
+      );
+      exhaust.position.set(sx, -0.05, 2.32);
+      skiffGroup.add(exhaust);
+    }
+    
+    const skiffLight = new THREE.PointLight(0x6abfff, 1.2, 8);
+    skiffLight.position.set(0, 0, 2.4);
     skiffGroup.add(skiffLight);
+    
+    // Tail fin
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.7), accentMat);
+    tailFin.position.set(0, 0.65, 1.6);
+    skiffGroup.add(tailFin);
     
     skiffGroup.visible = false;
     scene.add(skiffGroup);
@@ -1138,7 +1175,7 @@
     }
     
     // ===== Mode transitions =====
-    function enterSpace() {
+    function enterSpace(fromStart = false) {
       if (mode === 'space') return;
       mode = 'space';
       if (tetherActive) toggleTether();
@@ -1152,13 +1189,19 @@
       crosshairEl.classList.add('skiff');
       modeIndicator.textContent = 'in space — piloting Wren';
       locationEl.textContent = `System ${gameState.systemCount} — deep space`;
-      const cfg = worldConfigs[currentWorldKey];
-      const p = new THREE.Vector3(...cfg.planetPos);
-      controls.getObject().position.copy(p).add(new THREE.Vector3(0, cfg.planetSize * 0.5, cfg.planetSize + 90));
+      if (fromStart) {
+        controls.getObject().position.set(0, 80, 320);
+        controls.getObject().lookAt(0, 0, 0);
+        toast('Welcome, surveyor. You are in orbit of the Meridian system. Fly to a world and press E to land. L — Slip lane.');
+      } else {
+        const cfg = worldConfigs[currentWorldKey];
+        const p = new THREE.Vector3(...cfg.planetPos);
+        controls.getObject().position.copy(p).add(new THREE.Vector3(0, cfg.planetSize * 0.5, cfg.planetSize + 90));
+        toast('Sky seam crossed — you are in space. Fly to a world and press E to land. L — Slip lane.');
+      }
       player.velocity.set(0, 0, 0);
       player.onGround = false;
       flashSeam(false);
-      toast('Sky seam crossed — you are in space. Fly to a world and press E to land. L — Slip lane.');
     }
     
     function landOn(key) {
@@ -1476,6 +1519,26 @@
       }
     }
     
+    // ===== Compass =====
+    let lastCompassDeg = -1;
+    const compassCard = document.getElementById('compass-card');
+    const compassDeg = document.getElementById('compass-deg');
+    const compassNeedle = document.getElementById('compass-needle');
+    const CARDINALS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    
+    function updateCompass() {
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const yaw = Math.atan2(dir.x, -dir.z);
+      const deg = (yaw * 180 / Math.PI + 360) % 360;
+      const rounded = Math.round(deg) % 360;
+      if (rounded === lastCompassDeg) return;
+      lastCompassDeg = rounded;
+      compassCard.textContent = CARDINALS[Math.round(deg / 45) % 8];
+      compassDeg.textContent = rounded + '°';
+      compassNeedle.style.transform = `rotate(${-deg}deg)`;
+    }
+    
     // ===== Main loop =====
     const clock = new THREE.Clock();
     
@@ -1496,12 +1559,20 @@
         else updateOnFoot(dt);
       }
       
-      // Skiff visual follows player
+      // Spaceship visual follows player
       if (gameState.inSkiff) {
-        skiffGroup.position.copy(pos);
-        skiffGroup.position.y -= SKIFF_HEIGHT - 0.5;
-        const euler = new THREE.Euler().setFromQuaternion(controls.getObject().quaternion, 'YXZ');
-        skiffGroup.rotation.set(0, euler.y, 0);
+        if (mode === 'space') {
+          // Cockpit view: hull and nose visible ahead-below the camera
+          const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(controls.getObject().quaternion);
+          const up = new THREE.Vector3(0, 1, 0).applyQuaternion(controls.getObject().quaternion);
+          skiffGroup.position.copy(pos).addScaledVector(forward, 2.5).addScaledVector(up, -1.1);
+          skiffGroup.quaternion.copy(controls.getObject().quaternion);
+        } else {
+          skiffGroup.position.copy(pos);
+          skiffGroup.position.y -= SKIFF_HEIGHT - 0.5;
+          const euler = new THREE.Euler().setFromQuaternion(controls.getObject().quaternion, 'YXZ');
+          skiffGroup.rotation.set(0, euler.y, 0);
+        }
       }
       
       if (mode === 'surface') {
@@ -1572,12 +1643,14 @@
         });
       }
       
+      updateCompass();
       renderer.render(scene, camera);
     }
     
     // ===== Init =====
     buildWorld('loop');
     buildSpace();
+    enterSpace(true);
     animate();
     
     console.log('%c MANIFOLD ', 'background: #d4a853; color: #1a1a2e; font-size: 20px; padding: 10px;');
