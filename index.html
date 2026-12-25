@@ -120,9 +120,7 @@
       padding: 3rem;
     }
     #chartbook.visible { display: block; }
-    #chartbook .book-inner {
-      max-width: 800px; margin: 0 auto; color: #e8dcc0;
-    }
+    #chartbook .book-inner { max-width: 800px; margin: 0 auto; color: #e8dcc0; }
     #chartbook h1 {
       font-size: 2rem; letter-spacing: 0.3em; font-weight: normal;
       border-bottom: 1px solid rgba(232,220,192,0.3); padding-bottom: 1rem;
@@ -141,12 +139,9 @@
     }
     #chartbook .page-entry .mark { font-size: 0.75rem; letter-spacing: 0.1em; }
     #chartbook .mark.bronze { color: #cd7f32; }
-    #chartbook .mark.silver { color: #c0c0c0; }
     #chartbook .mark.gold { color: #d4af37; }
     #chartbook .empty { opacity: 0.4; font-style: italic; }
-    #chartbook .close-hint {
-      text-align: center; margin-top: 2rem; opacity: 0.5; font-size: 0.85rem;
-    }
+    #chartbook .close-hint { text-align: center; margin-top: 2rem; opacity: 0.5; font-size: 0.85rem; }
     #chartbook .stats-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
       gap: 1rem; margin-bottom: 2rem;
@@ -158,7 +153,7 @@
     #chartbook .stat-box .num { font-size: 1.8rem; color: #d4a853; }
     #chartbook .stat-box .lbl { font-size: 0.75rem; opacity: 0.6; letter-spacing: 0.1em; margin-top: 0.25rem; }
     
-    /* ===== Kestrel note reading ===== */
+    /* ===== Kestrel note reader ===== */
     #note-reader {
       position: fixed; inset: 0; z-index: 55; display: none;
       align-items: center; justify-content: center;
@@ -183,9 +178,7 @@
     #note-reader .note-paper .note-sign {
       margin-top: 2rem; text-align: right; font-style: italic; opacity: 0.7;
     }
-    #note-reader .note-close {
-      margin-top: 2rem; text-align: center;
-    }
+    #note-reader .note-close { margin-top: 2rem; text-align: center; }
     #note-reader .note-close button {
       background: transparent; border: 1px solid #2a2018; color: #2a2018;
       padding: 0.5rem 2rem; cursor: pointer; font-family: inherit;
@@ -234,7 +227,7 @@
   <div id="hud">
     <div id="crosshair"></div>
     <div id="compass">N&nbsp;&nbsp;<span class="needle">◆</span>&nbsp;&nbsp;E</div>
-    <div id="location">The Loop — unnamed valley</div>
+    <div id="location">The Loop — Loop World</div>
     <div id="stats">
       WILDNESS <span class="value" id="wildness-value">100</span><br>
       <span class="mode" id="mode-indicator">on foot</span>
@@ -288,7 +281,8 @@
     <div class="controls-hint">
       WASD — move &nbsp;·&nbsp; Mouse — look &nbsp;·&nbsp; Shift — run / boost<br>
       Space — jump / ascend &nbsp;·&nbsp; F — Skiff &nbsp;·&nbsp; T — Tether &nbsp;·&nbsp; Tab — Chartbook<br>
-      E — interact &nbsp;·&nbsp; Esc — release cursor
+      Fly above the clouds to reach space &nbsp;·&nbsp; E — land / interact &nbsp;·&nbsp; L — Slip lane (in space)<br>
+      Esc — release cursor
     </div>
   </div>
   
@@ -306,16 +300,19 @@
     import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
     
     // ===== Configuration =====
-    const WORLD_SIZE = 400;
     const TERRAIN_SEGMENTS = 128;
     const WALK_SPEED = 4;
     const RUN_SPEED = 9;
     const FLY_SPEED = 30;
     const BOOST_SPEED = 70;
+    const SPACE_SPEED = 90;
+    const SPACE_BOOST = 250;
     const JUMP_FORCE = 8;
     const GRAVITY = 20;
     const EYE_HEIGHT = 1.7;
     const SKIFF_HEIGHT = 2.5;
+    const CLOUD_CEILING = 110;
+    const SPACE_RADIUS = 1400;
     
     // ===== Renderer =====
     const container = document.getElementById('canvas-container');
@@ -332,12 +329,12 @@
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0xc9a66b, 0.0035);
     
-    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 3000);
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 5000);
     
     // ===== Controls =====
     const controls = new PointerLockControls(camera, renderer.domElement);
     scene.add(controls.getObject());
-    controls.getObject().position.set(0, EYE_HEIGHT + 10, -WORLD_SIZE + 20);
+    controls.getObject().position.set(0, EYE_HEIGHT + 10, -370);
     
     // ===== Lighting =====
     const sunLight = new THREE.DirectionalLight(0xffd9a0, 2.5);
@@ -361,7 +358,6 @@
     scene.add(hemiLight);
     
     // ===== Sky =====
-    const skyGeometry = new THREE.SphereGeometry(2500, 32, 15);
     const skyMaterial = new THREE.ShaderMaterial({
       uniforms: {
         topColor: { value: new THREE.Color(0x2a3a5a) },
@@ -391,7 +387,8 @@
       side: THREE.BackSide,
       depthWrite: false
     });
-    scene.add(new THREE.Mesh(skyGeometry, skyMaterial));
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(2500, 32, 15), skyMaterial);
+    scene.add(sky);
     
     // ===== Stars =====
     const starsGeometry = new THREE.BufferGeometry();
@@ -409,283 +406,40 @@
     const starsMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8 });
     scene.add(new THREE.Points(starsGeometry, starsMaterial));
     
-    // ===== Terrain =====
+    // ===== Noise =====
     const noise = new ImprovedNoise();
     
-    function terrainHeight(x, z) {
-      let h = 0;
-      h += noise.noise(x * 0.008, z * 0.008, 0.5) * 18;
-      h += noise.noise(x * 0.02, z * 0.02, 1.5) * 6;
-      h += noise.noise(x * 0.05, z * 0.05, 3.0) * 2;
-      const distFromCenter = Math.sqrt(x * x + z * z);
-      h -= Math.max(0, 30 - distFromCenter * 0.15);
-      return h;
-    }
-    
-    const terrainGeometry = new THREE.PlaneGeometry(WORLD_SIZE * 2, WORLD_SIZE * 2, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
-    terrainGeometry.rotateX(-Math.PI / 2);
-    
-    const positions = terrainGeometry.attributes.position;
-    const colors = [];
-    const colorLow = new THREE.Color(0x4a5a3a);
-    const colorMid = new THREE.Color(0x6a5a3a);
-    const colorHigh = new THREE.Color(0x8a7a5a);
-    
-    for (let i = 0; i < positions.count; i++) {
-      const x = positions.getX(i);
-      const z = positions.getZ(i);
-      const h = terrainHeight(x, z);
-      positions.setY(i, h);
-      const t = THREE.MathUtils.clamp((h + 20) / 50, 0, 1);
-      const c = colorLow.clone().lerp(colorMid, t * 2 % 1);
-      if (t > 0.5) c.lerp(colorHigh, (t - 0.5) * 2);
-      colors.push(c.r, c.g, c.b);
-    }
-    terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    terrainGeometry.computeVertexNormals();
-    
-    const terrainMaterial = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.95, metalness: 0.0
-    });
-    const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
-    terrain.receiveShadow = true;
-    terrain.castShadow = true;
-    
-    const terrainGroup = new THREE.Group();
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const t = terrain.clone();
-        t.position.x = dx * WORLD_SIZE * 2;
-        t.position.z = dz * WORLD_SIZE * 2;
-        terrainGroup.add(t);
-      }
-    }
-    scene.add(terrainGroup);
-    
-    // ===== Benchmark Stone =====
-    const stoneX = 30, stoneZ = 30;
-    const stoneGeometry = new THREE.CylinderGeometry(0.8, 1.2, 3, 6);
-    const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x8a8a7a, roughness: 0.9 });
-    const benchmarkStone = new THREE.Mesh(stoneGeometry, stoneMaterial);
-    benchmarkStone.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 1.5, stoneZ);
-    benchmarkStone.castShadow = true;
-    benchmarkStone.receiveShadow = true;
-    scene.add(benchmarkStone);
-    
-    const runeMaterial = new THREE.MeshBasicMaterial({ color: 0xd4a853 });
-    const runeMeshes = [];
-    for (let i = 0; i < 3; i++) {
-      const rune = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 24), runeMaterial);
-      rune.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 0.8 + i * 0.8, stoneZ);
-      rune.rotation.x = Math.PI / 2;
-      scene.add(rune);
-      runeMeshes.push(rune);
-    }
-    
-    const stoneLight = new THREE.PointLight(0xd4a853, 2, 15);
-    stoneLight.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 2, stoneZ);
-    scene.add(stoneLight);
-    
-    // ===== Wayfolk Camp =====
-    const campX = -80, campZ = 60;
-    const campFire = new THREE.Mesh(
-      new THREE.ConeGeometry(0.5, 1, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff6a2a })
-    );
-    campFire.position.set(campX, terrainHeight(campX, campZ) + 0.5, campZ);
-    scene.add(campFire);
-    
-    const campLight = new THREE.PointLight(0xff6a2a, 3, 20);
-    campLight.position.set(campX, terrainHeight(campX, campZ) + 1, campZ);
-    scene.add(campLight);
-    
-    const tentMaterial = new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.9, side: THREE.DoubleSide });
-    for (let i = 0; i < 3; i++) {
-      const tent = new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), tentMaterial);
-      const angle = (i / 3) * Math.PI * 2;
-      const tx = campX + Math.cos(angle) * 5;
-      const tz = campZ + Math.sin(angle) * 5;
-      tent.position.set(tx, terrainHeight(tx, tz) + 1.5, tz);
-      tent.rotation.y = angle;
-      tent.castShadow = true;
-      scene.add(tent);
-    }
-    
-    // ===== Fold World Cave =====
-    // Two cave mouths. Entering mouth A exits at B (short fold).
-    // Entering mouth B exits far away from A (directional fold — the long way).
-    const caveAX = -150, caveAZ = -150;
-    const caveBX = 150, caveBZ = 150;
-    const caveExitX = -50, caveExitZ = 180; // where B dumps you on return
-    
-    function createCaveMouth(x, z, color, label) {
-      const group = new THREE.Group();
-      const baseY = terrainHeight(x, z);
-      
-      // Rock arch
-      const archMat = new THREE.MeshStandardMaterial({ color: 0x5a5a4a, roughness: 1.0 });
-      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 6, 6), archMat);
-      leftPost.position.set(-2.5, 3, 0);
-      const rightPost = leftPost.clone();
-      rightPost.position.x = 2.5;
-      const topRock = new THREE.Mesh(new THREE.BoxGeometry(7, 2, 3), archMat);
-      topRock.position.set(0, 6.5, 0);
-      
-      // Dark interior
-      const darkMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
-      const interior = new THREE.Mesh(new THREE.PlaneGeometry(4, 5), darkMat);
-      interior.position.set(0, 2.5, -0.5);
-      
-      // Glowing marker
-      const markerMat = new THREE.MeshBasicMaterial({ color });
-      const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), markerMat);
-      marker.position.set(0, 7.5, 0);
-      
-      const markerLight = new THREE.PointLight(color, 1.5, 10);
-      markerLight.position.copy(marker.position);
-      
-      group.add(leftPost, rightPost, topRock, interior, marker, markerLight);
-      group.position.set(x, baseY, z);
-      group.lookAt(x * 0.5, baseY, z * 0.5); // face toward center
-      group.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
-      scene.add(group);
-      
-      return { group, marker, x, z, baseY, color, label };
-    }
-    
-    const caveA = createCaveMouth(caveAX, caveAZ, 0x9a7aff, 'The Hollow Throat — north mouth');
-    const caveB = createCaveMouth(caveBX, caveBZ, 0x7aff9a, 'The Hollow Throat — south mouth');
-    
-    // Floating islands (Drift Archipelago hint)
-    const floatingIslands = [];
-    function createFloatingIsland(x, y, z, radius) {
-      const geo = new THREE.ConeGeometry(radius, radius * 1.5, 7);
-      geo.rotateX(Math.PI);
-      const mat = new THREE.MeshStandardMaterial({ 
-        color: 0x6a6a5a, roughness: 1.0, flatShading: true 
-      });
-      const island = new THREE.Mesh(geo, mat);
-      island.position.set(x, y, z);
-      island.castShadow = true;
-      island.receiveShadow = true;
-      scene.add(island);
-      
-      // Grass top
-      const topGeo = new THREE.CylinderGeometry(radius * 0.95, radius * 0.95, 0.5, 7);
-      const topMat = new THREE.MeshStandardMaterial({ color: 0x5a7a4a, roughness: 1.0 });
-      const top = new THREE.Mesh(topGeo, topMat);
-      top.position.set(x, y + radius * 0.75, z);
-      top.receiveShadow = true;
-      scene.add(top);
-      
-      floatingIslands.push({ mesh: island, top, x, y, z, radius, topY: y + radius * 0.75 + 0.25 });
-      return island;
-    }
-    
-    createFloatingIsland(-100, 60, -100, 12);
-    createFloatingIsland(120, 80, -60, 15);
-    createFloatingIsland(-60, 70, 140, 10);
-    createFloatingIsland(180, 55, 100, 13);
-    
-    // ===== Kestrel's Plaques =====
-    const kestrelNotes = [
-      {
-        id: 'k1', x: 100, z: -100,
-        title: 'Field Note 1 — The Datum',
-        body: `Day 3. The Datum holds. Distances agree with distances. I have walked the same line four times and measured the same four hundred paces each time.\n\nInspector Marrow asks for the benchmark triangle. I have closed it. The angle sum reads one hundred and eighty degrees, as it must.\n\nIt is a comfort to find ordinary things ordinary. I am not sure I should trust the comfort.`
+    // ===== World configurations =====
+    const worldConfigs = {
+      loop: {
+        name: 'The Loop', type: 'Loop World',
+        size: 400, seed: 0.5, wrap: true, flat: false,
+        palette: { low: 0x4a5a3a, mid: 0x6a5a3a, high: 0x8a7a5a },
+        planetColor: 0x6a8a5a, planetSize: 30, planetPos: [450, 60, -250],
+        features: { stone: [30, 30], camp: [-80, 60], caves: false, islands: true, plaques: [0, 1] },
       },
-      {
-        id: 'k2', x: -200, z: 50,
-        title: 'Field Note 14 — The Scale Reaches',
-        body: `Day 61. A world that filled my sky from orbit. I walked its entire circumference before the sun crossed once.\n\nThe descent seam took something from me on the way down — I cannot say what. The numbers in my notebook no longer agree with the numbers in Marrow's requests.\n\nI have started writing the numbers in words.`
+      tern: {
+        name: 'Tern', type: 'Fold World',
+        size: 400, seed: 1.7, wrap: true, flat: false,
+        palette: { low: 0x5a4a3a, mid: 0x8a6a4a, high: 0xb09a6a },
+        planetColor: 0xb08a5a, planetSize: 36, planetPos: [-550, 100, 350], ring: true,
+        features: { stone: [0, 0], camp: [-100, 80], caves: true, islands: false, plaques: [2] },
       },
-      {
-        id: 'k3', x: 200, z: -50,
-        title: 'Field Note 39 — The Folds',
-        body: `Day 140. The cave was four minutes. The walk around was five hours. I have stopped timing the walks.\n\nThe Wayfolk sang to me at a camp on the dusk coast. Their song has turns in it that no map possesses. I think I understand now: the Office measured the galaxy into submission, and what pushed back is not malice but preference.\n\nThe galaxy prefers to be impossible. I am beginning to prefer it too.`
+      thimble: {
+        name: 'Thimble', type: 'Thimble World',
+        size: 80, seed: 2.9, wrap: true, flat: false,
+        palette: { low: 0x3a4a6a, mid: 0x5a6a8a, high: 0x8a9aba },
+        planetColor: 0x7a9ac0, planetSize: 48, planetPos: [50, 150, -650],
+        features: { stone: [20, 20], camp: null, caves: false, islands: false, plaques: [3] },
       },
-      {
-        id: 'k4', x: 0, z: 200,
-        title: 'Field Note 71 — The Closed Country',
-        body: `Day 203. I have walked this valley eleven times. It is the same valley. It will always be the same valley.\n\nMarrow's transmissions have grown shorter. The Office is nearly out of money, nearly out of people, nearly out of the belief that anything can be fixed.\n\nI keep walking anyway. Perhaps that is what a surveyor is: someone who walks even when the map says stop.`
+      datum: {
+        name: 'The Datum', type: 'Ordinary World',
+        size: 300, seed: 4.1, wrap: false, flat: true,
+        palette: { low: 0x6a6a5a, mid: 0x8a8a7a, high: 0xaaaa9a },
+        planetColor: 0xaaaa9a, planetSize: 26, planetPos: [-350, -80, -450],
+        features: { stone: [0, 0], camp: null, caves: false, islands: false, plaques: [4] },
       },
-      {
-        id: 'k5', x: -120, z: -200,
-        title: 'Field Note 103 — No Date',
-        body: `The numbers are gone now. I find I do not miss them.\n\nIf you are reading this, surveyor, then the lines went slack while you were still at the Datum. I am sorry. I tried to hold them.\n\nThe galaxy is not broken. It was never broken. It is only different from what we were taught to expect.\n\nGo and see it. Measure what you must. Witness what you can. Leave it better than the measuring found it — or leave it wild, and let it keep its wonder.\n\nI could not decide. Perhaps that is for you.`
-      }
-    ];
-    
-    const plaqueMeshes = [];
-    kestrelNotes.forEach((note, i) => {
-      const baseY = terrainHeight(note.x, note.z);
-      const plaque = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 1.8, 0.2),
-        new THREE.MeshStandardMaterial({ color: 0x7a7a6a, roughness: 0.9 })
-      );
-      plaque.position.set(note.x, baseY + 1.2, note.z);
-      plaque.rotation.y = Math.atan2(-note.x, -note.z);
-      plaque.castShadow = true;
-      scene.add(plaque);
-      
-      const glowMat = new THREE.MeshBasicMaterial({ color: 0xd4a853 });
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), glowMat);
-      glow.position.set(note.x, baseY + 1.2, note.z);
-      glow.rotation.y = plaque.rotation.y;
-      glow.translateZ(0.11);
-      scene.add(glow);
-      
-      const plaqueLight = new THREE.PointLight(0xd4a853, 0.8, 6);
-      plaqueLight.position.set(note.x, baseY + 1.5, note.z);
-      scene.add(plaqueLight);
-      
-      plaqueMeshes.push({ note, plaque, glow, light: plaqueLight, collected: false });
-    });
-    
-    // ===== Skiff (Wren) =====
-    const skiffGroup = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.6, metalness: 0.3 });
-    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 2.5, 4, 8), hullMat);
-    hull.rotation.x = Math.PI / 2;
-    hull.castShadow = true;
-    skiffGroup.add(hull);
-    
-    const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x2a3a4a, roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0.7 });
-    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), cockpitMat);
-    cockpit.position.set(0, 0.5, -0.3);
-    skiffGroup.add(cockpit);
-    
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 0.7 });
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.8), wingMat);
-    wingL.position.set(-1.2, 0, 0.5);
-    const wingR = wingL.clone();
-    wingR.position.x = 1.2;
-    skiffGroup.add(wingL, wingR);
-    
-    const engineGlow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.3, 12),
-      new THREE.MeshBasicMaterial({ color: 0x6abfff })
-    );
-    engineGlow.position.set(0, 0, 1.6);
-    skiffGroup.add(engineGlow);
-    
-    const skiffLight = new THREE.PointLight(0x6abfff, 1, 8);
-    skiffLight.position.set(0, 0, 1.8);
-    skiffGroup.add(skiffLight);
-    
-    skiffGroup.visible = false;
-    scene.add(skiffGroup);
-    
-    // ===== Tether =====
-    const tetherPoints = [];
-    const tetherGeometry = new THREE.BufferGeometry();
-    const tetherMaterial = new THREE.LineBasicMaterial({ color: 0xd4a853, transparent: true, opacity: 0.8 });
-    const tetherLine = new THREE.Line(tetherGeometry, tetherMaterial);
-    tetherLine.frustumCulled = false;
-    scene.add(tetherLine);
-    let tetherActive = false;
-    let tetherLength = 0;
-    let lastTetherPoint = new THREE.Vector3();
+    };
     
     // ===== Game state =====
     const gameState = {
@@ -696,15 +450,411 @@
       chartbookOpen: false,
       dialogOpen: false,
       notesRead: new Set(),
-      placesVisited: new Set(['The Loop — unnamed valley']),
-      stoneMeasured: false
+      measuredWorlds: new Set(),
+      visitedWorlds: new Set(['loop']),
+      placesVisited: new Set(['The Loop (Loop World)']),
+      systemCount: 1,
     };
+    
+    let mode = 'surface'; // 'surface' | 'space'
+    let currentWorldKey = 'loop';
+    
+    // ===== Kestrel's notes =====
+    const kestrelNotes = [
+      {
+        id: 'k1',
+        title: 'Field Note 1 — The Datum',
+        body: `Day 3. The Datum holds. Distances agree with distances. I have walked the same line four times and measured the same four hundred paces each time.\n\nInspector Marrow asks for the benchmark triangle. I have closed it. The angle sum reads one hundred and eighty degrees, as it must.\n\nIt is a comfort to find ordinary things ordinary. I am not sure I should trust the comfort.`,
+        x: 100, z: -100,
+      },
+      {
+        id: 'k2',
+        title: 'Field Note 14 — The Scale Reaches',
+        body: `Day 61. A world that filled my sky from orbit. I walked its entire circumference before the sun crossed once.\n\nThe descent seam took something from me on the way down — I cannot say what. The numbers in my notebook no longer agree with the numbers in Marrow's requests.\n\nI have started writing the numbers in words.`,
+        x: -200, z: 50,
+      },
+      {
+        id: 'k3',
+        title: 'Field Note 39 — The Folds',
+        body: `Day 140. The cave was four minutes. The walk around was five hours. I have stopped timing the walks.\n\nThe Wayfolk sang to me at a camp on the dusk coast. Their song has turns in it that no map possesses. I think I understand now: the Office measured the galaxy into submission, and what pushed back is not malice but preference.\n\nThe galaxy prefers to be impossible. I am beginning to prefer it too.`,
+        x: 200, z: -50,
+      },
+      {
+        id: 'k4',
+        title: 'Field Note 71 — The Closed Country',
+        body: `Day 203. I have walked this valley eleven times. It is the same valley. It will always be the same valley.\n\nMarrow's transmissions have grown shorter. The Office is nearly out of money, nearly out of people, nearly out of the belief that anything can be fixed.\n\nI keep walking anyway. Perhaps that is what a surveyor is: someone who walks even when the map says stop.`,
+        x: 0, z: 200,
+      },
+      {
+        id: 'k5',
+        title: 'Field Note 103 — No Date',
+        body: `The numbers are gone now. I find I do not miss them.\n\nIf you are reading this, surveyor, then the lines went slack while you were still at the Datum. I am sorry. I tried to hold them.\n\nThe galaxy is not broken. It was never broken. It is only different from what we were taught to expect.\n\nGo and see it. Measure what you must. Witness what you can. Leave it better than the measuring found it — or leave it wild, and let it keep its wonder.\n\nI could not decide. Perhaps that is for you.`,
+        x: -120, z: -200,
+      },
+    ];
+    
+    // ===== World group & per-world refs =====
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+    
+    let worldRefs = {};
+    let caves = [];
+    let plaqueMeshes = [];
+    let islandList = [];
+    
+    function clearGroup(group) {
+      while (group.children.length > 0) {
+        const child = group.children[0];
+        group.remove(child);
+        child.traverse(o => {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material) {
+            if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+            else o.material.dispose();
+          }
+        });
+      }
+    }
+    
+    function terrainHeight(x, z) {
+      const cfg = worldConfigs[currentWorldKey];
+      if (cfg.flat) return 0;
+      const sd = cfg.seed;
+      let h = 0;
+      h += noise.noise(x * 0.008 + sd, z * 0.008 + sd, 0.5 + sd) * 18;
+      h += noise.noise(x * 0.02 + sd, z * 0.02 + sd, 1.5 + sd) * 6;
+      h += noise.noise(x * 0.05 + sd, z * 0.05 + sd, 3.0 + sd) * 2;
+      const d = Math.sqrt(x * x + z * z);
+      h -= Math.max(0, 30 - d * 0.15);
+      return h;
+    }
+    
+    // ===== Feature builders =====
+    function buildStone(x, z) {
+      const baseY = terrainHeight(x, z);
+      const measured = gameState.measuredWorlds.has(currentWorldKey);
+      const runeColor = measured ? 0x6a8caf : 0xd4a853;
+      
+      const stone = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.8, 1.2, 3, 6),
+        new THREE.MeshStandardMaterial({ color: 0x8a8a7a, roughness: 0.9 })
+      );
+      stone.position.set(x, baseY + 1.5, z);
+      stone.castShadow = true;
+      stone.receiveShadow = true;
+      worldGroup.add(stone);
+      
+      const runeMaterial = new THREE.MeshBasicMaterial({ color: runeColor });
+      const runes = [];
+      for (let i = 0; i < 3; i++) {
+        const rune = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 24), runeMaterial);
+        rune.position.set(x, baseY + 0.8 + i * 0.8, z);
+        rune.rotation.x = Math.PI / 2;
+        worldGroup.add(rune);
+        runes.push(rune);
+      }
+      
+      const stoneLight = new THREE.PointLight(runeColor, 2, 15);
+      stoneLight.position.set(x, baseY + 2, z);
+      worldGroup.add(stoneLight);
+      
+      worldRefs.stone = { x, z };
+      worldRefs.runes = runes;
+      worldRefs.runeMaterial = runeMaterial;
+      worldRefs.stoneLight = stoneLight;
+    }
+    
+    function buildCamp(x, z) {
+      const baseY = terrainHeight(x, z);
+      const campFire = new THREE.Mesh(
+        new THREE.ConeGeometry(0.5, 1, 8),
+        new THREE.MeshBasicMaterial({ color: 0xff6a2a })
+      );
+      campFire.position.set(x, baseY + 0.5, z);
+      worldGroup.add(campFire);
+      
+      const campLight = new THREE.PointLight(0xff6a2a, 3, 20);
+      campLight.position.set(x, baseY + 1, z);
+      worldGroup.add(campLight);
+      
+      const tentMaterial = new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.9, side: THREE.DoubleSide });
+      for (let i = 0; i < 3; i++) {
+        const tent = new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), tentMaterial);
+        const angle = (i / 3) * Math.PI * 2;
+        const tx = x + Math.cos(angle) * 5;
+        const tz = z + Math.sin(angle) * 5;
+        tent.position.set(tx, terrainHeight(tx, tz) + 1.5, tz);
+        tent.rotation.y = angle;
+        tent.castShadow = true;
+        worldGroup.add(tent);
+      }
+      
+      worldRefs.camp = { x, z };
+      worldRefs.campFire = campFire;
+      worldRefs.campLight = campLight;
+    }
+    
+    function createCaveMouth(x, z, color, label, destX, destZ, msg) {
+      const group = new THREE.Group();
+      const baseY = terrainHeight(x, z);
+      
+      const archMat = new THREE.MeshStandardMaterial({ color: 0x5a5a4a, roughness: 1.0 });
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 6, 6), archMat);
+      leftPost.position.set(-2.5, 3, 0);
+      const rightPost = leftPost.clone();
+      rightPost.position.x = 2.5;
+      const topRock = new THREE.Mesh(new THREE.BoxGeometry(7, 2, 3), archMat);
+      topRock.position.set(0, 6.5, 0);
+      
+      const interior = new THREE.Mesh(
+        new THREE.PlaneGeometry(4, 5),
+        new THREE.MeshBasicMaterial({ color: 0x050505 })
+      );
+      interior.position.set(0, 2.5, -0.5);
+      
+      const marker = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.4),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      marker.position.set(0, 7.5, 0);
+      
+      const markerLight = new THREE.PointLight(color, 1.5, 10);
+      markerLight.position.copy(marker.position);
+      
+      group.add(leftPost, rightPost, topRock, interior, marker, markerLight);
+      group.position.set(x, baseY, z);
+      group.lookAt(x * 0.5, baseY, z * 0.5);
+      group.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+      worldGroup.add(group);
+      
+      caves.push({ x, z, label, destX, destZ, msg, marker, markerBaseY: baseY + 7.5 });
+    }
+    
+    function buildCaves() {
+      createCaveMouth(-150, -150, 0x9a7aff, 'The Hollow Throat — west mouth', 150, 142,
+        'The fold takes you in four minutes. You did not move at all.');
+      createCaveMouth(150, 150, 0x7aff9a, 'The Hollow Throat — east mouth', -220, -60,
+        'The return fold is longer. Hours of walking, and you arrive somewhere unexpected.');
+    }
+    
+    function buildPlaques(indices) {
+      const cfg = worldConfigs[currentWorldKey];
+      const scale = cfg.size / 400;
+      for (const idx of indices) {
+        const note = kestrelNotes[idx];
+        const nx = note.x * scale;
+        const nz = note.z * scale;
+        const baseY = terrainHeight(nx, nz);
+        const collected = gameState.notesRead.has(note.id);
+        
+        const plaque = new THREE.Mesh(
+          new THREE.BoxGeometry(1.2, 1.8, 0.2),
+          new THREE.MeshStandardMaterial({ color: collected ? 0x5a5a4a : 0x7a7a6a, roughness: 0.9 })
+        );
+        plaque.position.set(nx, baseY + 1.2, nz);
+        plaque.rotation.y = Math.atan2(-nx, -nz);
+        plaque.castShadow = true;
+        worldGroup.add(plaque);
+        
+        let glow = null;
+        let light = null;
+        if (!collected) {
+          glow = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.8, 1.2),
+            new THREE.MeshBasicMaterial({ color: 0xd4a853, transparent: true })
+          );
+          glow.position.set(nx, baseY + 1.2, nz);
+          glow.rotation.y = plaque.rotation.y;
+          glow.translateZ(0.11);
+          worldGroup.add(glow);
+          
+          light = new THREE.PointLight(0xd4a853, 0.8, 6);
+          light.position.set(nx, baseY + 1.5, nz);
+          worldGroup.add(light);
+        }
+        
+        plaqueMeshes.push({ note, notePos: { x: nx, z: nz }, plaque, glow, light, collected });
+      }
+    }
+    
+    function buildIslands() {
+      const defs = [
+        { x: -100, y: 60, z: -100, r: 12 },
+        { x: 120, y: 80, z: -60, r: 15 },
+        { x: -60, y: 70, z: 140, r: 10 },
+        { x: 180, y: 55, z: 100, r: 13 },
+      ];
+      defs.forEach((d, i) => {
+        const geo = new THREE.ConeGeometry(d.r, d.r * 1.5, 7);
+        geo.rotateX(Math.PI);
+        const island = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6a6a5a, roughness: 1.0, flatShading: true }));
+        island.position.set(d.x, d.y, d.z);
+        island.castShadow = true;
+        island.receiveShadow = true;
+        worldGroup.add(island);
+        
+        const top = new THREE.Mesh(
+          new THREE.CylinderGeometry(d.r * 0.95, d.r * 0.95, 0.5, 7),
+          new THREE.MeshStandardMaterial({ color: 0x5a7a4a, roughness: 1.0 })
+        );
+        top.position.set(d.x, d.y + d.r * 0.75, d.z);
+        top.receiveShadow = true;
+        worldGroup.add(top);
+        
+        islandList.push({
+          mesh: island, top, x: d.x, z: d.z, radius: d.r,
+          baseY: d.y, topBaseY: d.y + d.r * 0.75,
+          topY: d.y + d.r * 0.75 + 0.25, phase: i * 1.7,
+        });
+      });
+    }
+    
+    // ===== buildWorld =====
+    function buildWorld(key) {
+      const cfg = worldConfigs[key];
+      clearGroup(worldGroup);
+      worldRefs = {};
+      caves = [];
+      plaqueMeshes = [];
+      islandList = [];
+      
+      // Clear tether on world change
+      tetherPoints.length = 0;
+      tetherGeometry.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+      
+      // Terrain
+      const geo = new THREE.PlaneGeometry(cfg.size * 2, cfg.size * 2, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
+      geo.rotateX(-Math.PI / 2);
+      const pos = geo.attributes.position;
+      const colors = [];
+      const cLow = new THREE.Color(cfg.palette.low);
+      const cMid = new THREE.Color(cfg.palette.mid);
+      const cHigh = new THREE.Color(cfg.palette.high);
+      
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const z = pos.getZ(i);
+        const h = terrainHeight(x, z);
+        pos.setY(i, h);
+        let t;
+        if (cfg.flat) t = 0.5 + 0.25 * noise.noise(x * 0.02, z * 0.02, 7.7);
+        else t = THREE.MathUtils.clamp((h + 20) / 50, 0, 1);
+        const c = cLow.clone().lerp(cMid, (t * 2) % 1);
+        if (t > 0.5) c.lerp(cHigh, (t - 0.5) * 2);
+        colors.push(c.r, c.g, c.b);
+      }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      
+      const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0 });
+      const terrain = new THREE.Mesh(geo, terrainMat);
+      terrain.receiveShadow = true;
+      terrain.castShadow = true;
+      
+      if (cfg.wrap) {
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            const t = terrain.clone();
+            t.position.x = dx * cfg.size * 2;
+            t.position.z = dz * cfg.size * 2;
+            worldGroup.add(t);
+          }
+        }
+      } else {
+        worldGroup.add(terrain);
+      }
+      
+      // Features
+      const f = cfg.features;
+      if (f.stone) buildStone(f.stone[0], f.stone[1]);
+      if (f.camp) buildCamp(f.camp[0], f.camp[1]);
+      if (f.caves) buildCaves();
+      if (f.islands) buildIslands();
+      if (f.plaques) buildPlaques(f.plaques);
+    }
+    
+    // ===== Space: sun, planets, labels =====
+    const spaceGroup = new THREE.Group();
+    spaceGroup.visible = false;
+    scene.add(spaceGroup);
+    const spacePlanets = [];
+    
+    function makeTextSprite(text, color) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.font = '48px Georgia';
+      ctx.fillStyle = color || '#e8e0d0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 64);
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(90, 22.5, 1);
+      return sprite;
+    }
+    
+    function makeGlowSprite(color, size) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(size, size, 1);
+      return sprite;
+    }
+    
+    function buildSpace() {
+      const sunMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(45, 32, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfff2cc })
+      );
+      spaceGroup.add(sunMesh);
+      spaceGroup.add(makeGlowSprite('rgba(255, 240, 180, 0.9)', 320));
+      const sunLabel = makeTextSprite('The Meridian Sun', '#ffe9b0');
+      sunLabel.position.set(0, 75, 0);
+      spaceGroup.add(sunLabel);
+      
+      for (const key of Object.keys(worldConfigs)) {
+        const cfg = worldConfigs[key];
+        const ppos = new THREE.Vector3(...cfg.planetPos);
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(cfg.planetSize, 32, 16),
+          new THREE.MeshStandardMaterial({ color: cfg.planetColor, roughness: 0.9, metalness: 0.05 })
+        );
+        mesh.position.copy(ppos);
+        spaceGroup.add(mesh);
+        
+        if (cfg.ring) {
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(cfg.planetSize * 1.4, cfg.planetSize * 1.9, 48),
+            new THREE.MeshBasicMaterial({ color: 0xd4b88a, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+          );
+          ring.rotation.x = Math.PI / 2;
+          mesh.add(ring);
+        }
+        
+        const label = makeTextSprite(cfg.name, '#e8e0d0');
+        label.position.copy(ppos).add(new THREE.Vector3(0, cfg.planetSize + 22, 0));
+        spaceGroup.add(label);
+        
+        spacePlanets.push({ key, name: cfg.name, type: cfg.type, mesh, label, size: cfg.planetSize });
+      }
+    }
     
     // ===== Player physics =====
     const player = {
       velocity: new THREE.Vector3(),
       onGround: false,
-      keys: {}
+      keys: {},
     };
     
     document.addEventListener('keydown', (e) => {
@@ -714,20 +864,19 @@
     document.addEventListener('keyup', (e) => { player.keys[e.code] = false; });
     
     function getGroundHeight(x, z) {
-      const wrappedX = ((x + WORLD_SIZE) % (WORLD_SIZE * 2) + WORLD_SIZE * 2) % (WORLD_SIZE * 2) - WORLD_SIZE;
-      const wrappedZ = ((z + WORLD_SIZE) % (WORLD_SIZE * 2) + WORLD_SIZE * 2) % (WORLD_SIZE * 2) - WORLD_SIZE;
-      return terrainHeight(wrappedX, wrappedZ);
+      const cfg = worldConfigs[currentWorldKey];
+      if (!cfg.wrap) return terrainHeight(x, z);
+      const s = cfg.size;
+      const wx = ((x + s) % (s * 2) + s * 2) % (s * 2) - s;
+      const wz = ((z + s) % (s * 2) + s * 2) % (s * 2) - s;
+      return terrainHeight(wx, wz);
     }
     
-    // Check floating island landing
     function getIslandHeight(x, z) {
-      for (const island of floatingIslands) {
+      for (const island of islandList) {
         const dx = x - island.x;
         const dz = z - island.z;
-        const dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist < island.radius * 0.9) {
-          return island.topY;
-        }
+        if (Math.sqrt(dx * dx + dz * dz) < island.radius * 0.9) return island.topY;
       }
       return -Infinity;
     }
@@ -772,7 +921,7 @@
         const b = document.createElement('button');
         b.textContent = btn.label;
         if (btn.className) b.className = btn.className;
-        b.addEventListener('click', () => { btn.action(); });
+        b.addEventListener('click', () => btn.action());
         dialogButtons.appendChild(b);
       });
       dialogEl.classList.add('visible');
@@ -809,12 +958,12 @@
     
     // ===== Chartbook =====
     function updateChartbook() {
-      const statsEl = document.getElementById('chartbook-stats');
-      statsEl.innerHTML = `
-        <div class="stat-box"><div class="num">${gameState.measured}</div><div class="lbl">MEASURED</div></div>
+      document.getElementById('chartbook-stats').innerHTML = `
+        <div class="stat-box"><div class="num">${gameState.measuredWorlds.size}</div><div class="lbl">WORLDS MEASURED</div></div>
         <div class="stat-box"><div class="num">${gameState.witnessed}</div><div class="lbl">WITNESSED</div></div>
         <div class="stat-box"><div class="num">${gameState.wildness}</div><div class="lbl">WILDNESS</div></div>
         <div class="stat-box"><div class="num">${gameState.notesRead.size}/5</div><div class="lbl">KESTREL NOTES</div></div>
+        <div class="stat-box"><div class="num">${gameState.systemCount}</div><div class="lbl">SYSTEMS VISITED</div></div>
       `;
       
       const placesEl = document.getElementById('chartbook-places');
@@ -829,7 +978,7 @@
       const notesEl = document.getElementById('chartbook-notes');
       const readNotes = kestrelNotes.filter(n => gameState.notesRead.has(n.id));
       if (readNotes.length === 0) {
-        notesEl.innerHTML = '<div class="page-entry empty">No field notes recovered. Kestrel\'s plaques are scattered across the valley.</div>';
+        notesEl.innerHTML = '<div class="page-entry empty">No field notes recovered. Kestrel\'s plaques are scattered across the worlds.</div>';
       } else {
         notesEl.innerHTML = readNotes.map(n =>
           `<div class="page-entry">${n.title} <span class="mark gold">● RECOVERED</span></div>`
@@ -867,10 +1016,15 @@
       if (e.code === 'KeyF') toggleSkiff();
       if (e.code === 'KeyT') toggleTether();
       if (e.code === 'KeyE') tryInteract();
+      if (e.code === 'KeyL') slipLane();
     }
     
     // ===== Skiff =====
     function toggleSkiff() {
+      if (mode === 'space') {
+        toast('You are already flying. Press E near a world to land.');
+        return;
+      }
       gameState.inSkiff = !gameState.inSkiff;
       const pos = controls.getObject().position;
       
@@ -883,22 +1037,71 @@
         player.onGround = false;
         crosshairEl.classList.add('skiff');
         modeIndicator.textContent = 'piloting Wren';
-        locationEl.textContent = 'Aboard the Skiff — Wren';
-        toast('Wren answers. F to land.');
-        gameState.placesVisited.add('Aboard the Skiff — Wren');
+        locationEl.textContent = `${worldConfigs[currentWorldKey].name} — aboard Wren`;
+        toast('Wren answers. Fly above the clouds to reach space. F to land.');
       } else {
         skiffGroup.visible = false;
-        controls.getObject().position.y = getGroundHeight(pos.x, pos.z) + EYE_HEIGHT;
+        controls.getObject().position.y = Math.max(getGroundHeight(pos.x, pos.z), getIslandHeight(pos.x, pos.z)) + EYE_HEIGHT;
         player.velocity.y = 0;
         crosshairEl.classList.remove('skiff');
         modeIndicator.textContent = 'on foot';
-        locationEl.textContent = 'The Loop — unnamed valley';
+        locationEl.textContent = `${worldConfigs[currentWorldKey].name} — ${worldConfigs[currentWorldKey].type}`;
         toast('Feet on ground.');
       }
     }
     
+    // ===== Skiff mesh =====
+    const skiffGroup = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.6, metalness: 0.3 });
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 2.5, 4, 8), hullMat);
+    hull.rotation.x = Math.PI / 2;
+    hull.castShadow = true;
+    skiffGroup.add(hull);
+    
+    const cockpit = new THREE.Mesh(
+      new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x2a3a4a, roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0.7 })
+    );
+    cockpit.position.set(0, 0.5, -0.3);
+    skiffGroup.add(cockpit);
+    
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 0.7 });
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.8), wingMat);
+    wingL.position.set(-1.2, 0, 0.5);
+    const wingR = wingL.clone();
+    wingR.position.x = 1.2;
+    skiffGroup.add(wingL, wingR);
+    
+    const engineGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.3, 12),
+      new THREE.MeshBasicMaterial({ color: 0x6abfff })
+    );
+    engineGlow.position.set(0, 0, 1.6);
+    skiffGroup.add(engineGlow);
+    
+    const skiffLight = new THREE.PointLight(0x6abfff, 1, 8);
+    skiffLight.position.set(0, 0, 1.8);
+    skiffGroup.add(skiffLight);
+    
+    skiffGroup.visible = false;
+    scene.add(skiffGroup);
+    
     // ===== Tether =====
+    const tetherPoints = [];
+    const tetherGeometry = new THREE.BufferGeometry();
+    const tetherMaterial = new THREE.LineBasicMaterial({ color: 0xd4a853, transparent: true, opacity: 0.8 });
+    const tetherLine = new THREE.Line(tetherGeometry, tetherMaterial);
+    tetherLine.frustumCulled = false;
+    scene.add(tetherLine);
+    let tetherActive = false;
+    let tetherLength = 0;
+    const lastTetherPoint = new THREE.Vector3();
+    
     function toggleTether() {
+      if (mode === 'space') {
+        toast('The tether only pays out on a world.');
+        return;
+      }
       tetherActive = !tetherActive;
       if (tetherActive) {
         tetherPoints.length = 0;
@@ -924,7 +1127,6 @@
         tetherPoints.push(pos.clone());
         lastTetherPoint.copy(pos);
         tetherLengthEl.textContent = Math.round(tetherLength);
-        
         const positions = new Float32Array(tetherPoints.length * 3);
         tetherPoints.forEach((p, i) => {
           positions[i * 3] = p.x;
@@ -935,6 +1137,95 @@
       }
     }
     
+    // ===== Mode transitions =====
+    function enterSpace() {
+      if (mode === 'space') return;
+      mode = 'space';
+      if (tetherActive) toggleTether();
+      worldGroup.visible = false;
+      spaceGroup.visible = true;
+      sky.visible = false;
+      scene.fog = null;
+      starsMaterial.opacity = 1;
+      gameState.inSkiff = true;
+      skiffGroup.visible = true;
+      crosshairEl.classList.add('skiff');
+      modeIndicator.textContent = 'in space — piloting Wren';
+      locationEl.textContent = `System ${gameState.systemCount} — deep space`;
+      const cfg = worldConfigs[currentWorldKey];
+      const p = new THREE.Vector3(...cfg.planetPos);
+      controls.getObject().position.copy(p).add(new THREE.Vector3(0, cfg.planetSize * 0.5, cfg.planetSize + 90));
+      player.velocity.set(0, 0, 0);
+      player.onGround = false;
+      flashSeam(false);
+      toast('Sky seam crossed — you are in space. Fly to a world and press E to land. L — Slip lane.');
+    }
+    
+    function landOn(key) {
+      const cfg = worldConfigs[key];
+      mode = 'surface';
+      currentWorldKey = key;
+      buildWorld(key);
+      worldGroup.visible = true;
+      spaceGroup.visible = false;
+      sky.visible = true;
+      scene.fog = new THREE.FogExp2(0xc9a66b, key === 'thimble' ? 0.006 : 0.0035);
+      const pos = controls.getObject().position;
+      pos.set(0, 70, -cfg.size + 30);
+      player.velocity.set(0, 0, 0);
+      player.onGround = false;
+      gameState.inSkiff = true;
+      skiffGroup.visible = true;
+      crosshairEl.classList.add('skiff');
+      modeIndicator.textContent = 'piloting Wren';
+      locationEl.textContent = `${cfg.name} — ${cfg.type}`;
+      gameState.placesVisited.add(`${cfg.name} (${cfg.type})`);
+      gameState.visitedWorlds.add(key);
+      flashSeam(true);
+      const msgs = {
+        loop: 'Descent seam — The Loop. The valley repeats; the only way out is up.',
+        tern: 'Descent seam — Tern. Five hours around, four minutes through.',
+        thimble: 'Descent seam — Thimble. It looked planet-sized from orbit. You could walk around it in minutes.',
+        datum: 'The Datum. The one flat place where distances still agree.',
+      };
+      toast(msgs[key] || `Welcome to ${cfg.name}.`);
+    }
+    
+    function slipLane() {
+      if (mode !== 'space') return;
+      gameState.systemCount++;
+      flashSeam(true);
+      for (const p of spacePlanets) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const r = 450 + Math.random() * 350;
+        const np = new THREE.Vector3(
+          r * Math.sin(phi) * Math.cos(theta),
+          r * Math.cos(phi) * 0.6,
+          r * Math.sin(phi) * Math.sin(theta)
+        );
+        p.mesh.position.copy(np);
+        p.label.position.copy(np).add(new THREE.Vector3(0, p.size + 22, 0));
+      }
+      locationEl.textContent = `System ${gameState.systemCount} — deep space`;
+      toast('Slip lane traversed. The dark carries you to a new system.');
+    }
+    
+    // ===== Loop seam =====
+    let seamCooldown = 0;
+    let inCaveCooldown = 0;
+    let spaceWarnCooldown = 0;
+    
+    function checkLoopSeam(pos) {
+      if (seamCooldown > 0) return;
+      const s = worldConfigs[currentWorldKey].size;
+      const limit = s - 5;
+      if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) {
+        flashSeam(false);
+        seamCooldown = 2;
+      }
+    }
+    
     // ===== Interaction =====
     let currentInteraction = null;
     
@@ -942,8 +1233,77 @@
       if (currentInteraction) currentInteraction();
     }
     
+    const dist2d = (pos, p) => Math.sqrt((pos.x - p.x) ** 2 + (pos.z - p.z) ** 2);
+    
+    function openStoneDialog() {
+      const cfg = worldConfigs[currentWorldKey];
+      if (gameState.measuredWorlds.has(currentWorldKey)) {
+        openDialog('The Benchmark Stone', `The runes burn a steady blue. ${cfg.name} is measured now — honest, stable, ordinary. It has lost some of its strangeness.`, [
+          { label: 'Close', className: 'close', action: closeDialog },
+        ]);
+      } else {
+        openDialog('A Benchmark Stone', `The theodolite waits. Close the triangle and ${cfg.name} becomes honest and measured — or leave it wild, and let it keep its secret.`, [
+          { label: 'MEASURE', className: 'measure', action: () => {
+            gameState.measured++;
+            gameState.measuredWorlds.add(currentWorldKey);
+            gameState.wildness = Math.max(0, gameState.wildness - 10);
+            document.getElementById('wildness-value').textContent = gameState.wildness;
+            if (worldRefs.runeMaterial) worldRefs.runeMaterial.color.set(0x6a8caf);
+            if (worldRefs.stoneLight) worldRefs.stoneLight.color.set(0x6a8caf);
+            gameState.placesVisited.add(`${cfg.name} (measured)`);
+            toast('World measured. Wildness falls.');
+            closeDialog();
+          }},
+          { label: 'WITNESS', className: 'witness', action: () => {
+            gameState.witnessed++;
+            gameState.wildness = Math.min(100, gameState.wildness + 5);
+            document.getElementById('wildness-value').textContent = gameState.wildness;
+            gameState.placesVisited.add(`${cfg.name} (witnessed)`);
+            toast('World witnessed. It stays wild.');
+            closeDialog();
+          }},
+        ]);
+      }
+    }
+    
+    function openCampDialog() {
+      openDialog('The Route Song', 'The Wayfolk hum a song of turns and landmarks — left at the standing stone, right at the standing water, onward past the singing grass. It will guide you home no matter how the geometry shifts.\n\nYou commit the song to memory.', [
+        { label: 'Listen', className: 'witness', action: () => {
+          gameState.witnessed++;
+          gameState.wildness = Math.min(100, gameState.wildness + 3);
+          document.getElementById('wildness-value').textContent = gameState.wildness;
+          gameState.placesVisited.add(`The Wayfolk camp — ${worldConfigs[currentWorldKey].name}`);
+          toast('Route song learned.');
+          closeDialog();
+        }},
+      ]);
+    }
+    
+    function useCave(cave) {
+      if (inCaveCooldown > 0) return;
+      inCaveCooldown = 3;
+      flashSeam(true);
+      const pos = controls.getObject().position;
+      pos.x = cave.destX;
+      pos.z = cave.destZ;
+      const floor = Math.max(getGroundHeight(pos.x, pos.z), getIslandHeight(pos.x, pos.z));
+      pos.y = floor + (gameState.inSkiff ? SKIFF_HEIGHT : EYE_HEIGHT) + 1;
+      player.velocity.set(0, 0, 0);
+      gameState.placesVisited.add(`The Hollow Throat — ${worldConfigs[currentWorldKey].name}`);
+      toast(cave.msg);
+    }
+    
+    function collectPlaque(pm) {
+      pm.collected = true;
+      if (pm.glow) pm.glow.visible = false;
+      if (pm.light) pm.light.intensity = 0;
+      pm.plaque.material.color.set(0x5a5a4a);
+      openNote(pm.note);
+      toast(`Field note recovered (${gameState.notesRead.size}/5)`);
+    }
+    
     function updateInteraction() {
-      if (gameState.dialogOpen || gameState.chartbookOpen) {
+      if (gameState.dialogOpen || gameState.chartbookOpen || noteReaderEl.classList.contains('visible')) {
         promptEl.classList.remove('visible');
         currentInteraction = null;
         return;
@@ -952,147 +1312,37 @@
       const pos = controls.getObject().position;
       let best = null;
       let bestDist = Infinity;
-      
-      // Benchmark stone
-      const distStone = Math.sqrt((pos.x - stoneX) ** 2 + (pos.z - stoneZ) ** 2);
-      if (distStone < 4 && distStone < bestDist) {
-        bestDist = distStone;
-        best = () => {
-          if (gameState.stoneMeasured) {
-            openDialog('The Benchmark Stone', 'The runes burn a steady blue. This world is measured now — honest, stable, ordinary. The valley keeps its shape but has lost its strangeness.', [
-              { label: 'Close', className: 'close', action: closeDialog }
-            ]);
-          } else {
-            openDialog('A Benchmark Stone', 'The theodolite waits. Close the triangle and this valley becomes honest and measured — or leave it wild, and let it keep its secret.', [
-              { label: 'MEASURE', className: 'measure', action: () => {
-                gameState.measured++;
-                gameState.wildness = Math.max(0, gameState.wildness - 10);
-                gameState.stoneMeasured = true;
-                document.getElementById('wildness-value').textContent = gameState.wildness;
-                runeMaterial.color.set(0x6a8caf);
-                stoneLight.color.set(0x6a8caf);
-                gameState.placesVisited.add('The Benchmark Stone (measured)');
-                toast('World measured. Wildness falls.');
-                closeDialog();
-              }},
-              { label: 'WITNESS', className: 'witness', action: () => {
-                gameState.witnessed++;
-                gameState.wildness = Math.min(100, gameState.wildness + 5);
-                document.getElementById('wildness-value').textContent = gameState.wildness;
-                gameState.placesVisited.add('The Benchmark Stone (witnessed)');
-                toast('World witnessed. It stays wild.');
-                closeDialog();
-              }}
-            ]);
-          }
-        };
-      }
-      
-      // Wayfolk camp
-      const distCamp = Math.sqrt((pos.x - campX) ** 2 + (pos.z - campZ) ** 2);
-      if (distCamp < 8 && distCamp < bestDist) {
-        bestDist = distCamp;
-        best = () => {
-          openDialog('The Route Song', 'The Wayfolk hum a song of turns and landmarks — left at the standing stone, right at the standing water, onward past the singing grass. It will guide you home no matter how the geometry shifts.\n\nYou commit the song to memory.', [
-            { label: 'Listen', className: 'witness', action: () => {
-              gameState.witnessed++;
-              gameState.wildness = Math.min(100, gameState.wildness + 3);
-              document.getElementById('wildness-value').textContent = gameState.wildness;
-              gameState.placesVisited.add('The Wayfolk camp');
-              toast('Route song learned.');
-              closeDialog();
-            }}
-          ]);
-        };
-      }
-      
-      // Cave mouths
-      for (const cave of [caveA, caveB]) {
-        const dist = Math.sqrt((pos.x - cave.x) ** 2 + (pos.z - cave.z) ** 2);
-        if (dist < 5 && dist < bestDist) {
+      const consider = (dist, maxDist, text, action) => {
+        if (dist < maxDist && dist < bestDist) {
           bestDist = dist;
-          best = () => useCave(cave);
+          best = { text, action };
+        }
+      };
+      
+      if (mode === 'space') {
+        for (const p of spacePlanets) {
+          consider(
+            pos.distanceTo(p.mesh.position),
+            p.size * 2.5 + 40,
+            `Press <kbd>E</kbd> to land on <strong>${p.name}</strong> — ${p.type}`,
+            () => landOn(p.key)
+          );
+        }
+      } else {
+        if (worldRefs.stone) consider(dist2d(pos, worldRefs.stone), 4, 'A Benchmark Stone — press <kbd>E</kbd> to take a measurement', openStoneDialog);
+        if (worldRefs.camp) consider(dist2d(pos, worldRefs.camp), 8, 'A Wayfolk camp — press <kbd>E</kbd> to listen to the route song', openCampDialog);
+        for (const cave of caves) consider(dist2d(pos, cave), 5, `${cave.label} — press <kbd>E</kbd> to enter the fold`, () => useCave(cave));
+        for (const pm of plaqueMeshes) {
+          if (!pm.collected) consider(dist2d(pos, pm.notePos), 3, 'A field plaque — press <kbd>E</kbd> to read Kestrel\'s note', () => collectPlaque(pm));
         }
       }
       
-      // Kestrel plaques
-      for (const pm of plaqueMeshes) {
-        if (pm.collected) continue;
-        const dist = Math.sqrt((pos.x - pm.note.x) ** 2 + (pos.z - pm.note.z) ** 2);
-        if (dist < 3 && dist < bestDist) {
-          bestDist = dist;
-          best = () => {
-            pm.collected = true;
-            pm.glow.visible = false;
-            pm.light.intensity = 0;
-            pm.plaque.material.color.set(0x5a5a4a);
-            openNote(pm.note);
-            toast(`Field note recovered (${gameState.notesRead.size}/5)`);
-          };
-        }
-      }
-      
-      currentInteraction = best;
+      currentInteraction = best ? best.action : null;
       if (best) {
-        promptEl.innerHTML = getPromptText(pos);
+        promptEl.innerHTML = best.text;
         promptEl.classList.add('visible');
       } else {
         promptEl.classList.remove('visible');
-      }
-    }
-    
-    function getPromptText(pos) {
-      const distStone = Math.sqrt((pos.x - stoneX) ** 2 + (pos.z - stoneZ) ** 2);
-      const distCamp = Math.sqrt((pos.x - campX) ** 2 + (pos.z - campZ) ** 2);
-      if (distStone < 4) return 'A Benchmark Stone — press <kbd>E</kbd> to take a measurement';
-      if (distCamp < 8) return 'A Wayfolk camp — press <kbd>E</kbd> to listen to the route song';
-      for (const cave of [caveA, caveB]) {
-        if (Math.sqrt((pos.x - cave.x) ** 2 + (pos.z - cave.z) ** 2) < 5) {
-          return `${cave.label} — press <kbd>E</kbd> to enter the fold`;
-        }
-      }
-      for (const pm of plaqueMeshes) {
-        if (!pm.collected && Math.sqrt((pos.x - pm.note.x) ** 2 + (pos.z - pm.note.z) ** 2) < 3) {
-          return 'A field plaque — press <kbd>E</kbd> to read Kestrel\'s note';
-        }
-      }
-      return '';
-    }
-    
-    // ===== Cave fold logic =====
-    let inCaveCooldown = 0;
-    function useCave(cave) {
-      if (inCaveCooldown > 0) return;
-      inCaveCooldown = 3;
-      flashSeam(true);
-      const pos = controls.getObject().position;
-      
-      if (cave === caveA) {
-        // A → B : the short fold
-        pos.x = caveBX;
-        pos.z = caveBZ - 8;
-        pos.y = getGroundHeight(pos.x, pos.z) + (gameState.inSkiff ? SKIFF_HEIGHT : EYE_HEIGHT);
-        gameState.placesVisited.add('The Hollow Throat (folded)');
-        toast('The fold takes you in four minutes. You did not move at all.');
-      } else {
-        // B → far away : the directional fold, long way
-        pos.x = caveExitX;
-        pos.z = caveExitZ;
-        pos.y = getGroundHeight(pos.x, pos.z) + (gameState.inSkiff ? SKIFF_HEIGHT : EYE_HEIGHT);
-        gameState.placesVisited.add('The Hollow Throat (directional fold)');
-        toast('The return fold is longer. You walk for hours and arrive somewhere unexpected.');
-      }
-      player.velocity.set(0, 0, 0);
-    }
-    
-    // ===== Loop seam =====
-    let seamCooldown = 0;
-    function checkLoopSeam(pos) {
-      if (seamCooldown > 0) return;
-      const limit = WORLD_SIZE - 5;
-      if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) {
-        flashSeam(false);
-        seamCooldown = 2;
       }
     }
     
@@ -1112,7 +1362,7 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
     
-    // ===== Day/night cycle =====
+    // ===== Day/night cycle (surface only) =====
     let dayTime = 0.3;
     const dayLength = 480;
     
@@ -1153,100 +1403,7 @@
       starsMaterial.opacity = Math.max(0, 1 - daylight * 2);
     }
     
-    // ===== Main loop =====
-    const clock = new THREE.Clock();
-    
-    function animate() {
-      requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.1);
-      
-      if (seamCooldown > 0) seamCooldown -= dt;
-      if (inCaveCooldown > 0) inCaveCooldown -= dt;
-      
-      const pos = controls.getObject().position;
-      const active = controls.isLocked && !gameState.dialogOpen && !gameState.chartbookOpen && !noteReaderEl.classList.contains('visible');
-      
-      if (active) {
-        if (gameState.inSkiff) {
-          updateSkiffFlight(dt);
-        } else {
-          updateOnFoot(dt);
-        }
-      }
-      
-      // Skiff visual follows player
-      if (gameState.inSkiff) {
-        skiffGroup.position.copy(pos);
-        skiffGroup.position.y -= SKIFF_HEIGHT - 0.5;
-        const euler = new THREE.Euler().setFromQuaternion(controls.getObject().quaternion, 'YXZ');
-        skiffGroup.rotation.set(0, euler.y, 0);
-      }
-      
-      // Gravity & ground collision (on foot only)
-      if (!gameState.inSkiff) {
-        player.velocity.y -= GRAVITY * dt;
-        pos.y += player.velocity.y * dt;
-        
-        const groundH = getGroundHeight(pos.x, pos.z);
-        const islandH = getIslandHeight(pos.x, pos.z);
-        const floorH = Math.max(groundH, islandH);
-        
-        if (pos.y <= floorH + EYE_HEIGHT) {
-          pos.y = floorH + EYE_HEIGHT;
-          player.velocity.y = 0;
-          player.onGround = true;
-        } else {
-          player.onGround = false;
-        }
-      }
-      
-      // Loop wrapping
-      const wrapLimit = WORLD_SIZE;
-      if (pos.x > wrapLimit) pos.x -= WORLD_SIZE * 2;
-      if (pos.x < -wrapLimit) pos.x += WORLD_SIZE * 2;
-      if (pos.z > wrapLimit) pos.z -= WORLD_SIZE * 2;
-      if (pos.z < -wrapLimit) pos.z += WORLD_SIZE * 2;
-      
-      checkLoopSeam(pos);
-      updateTether();
-      
-      // Sun shadow follows player
-      sunLight.target.position.copy(pos);
-      sunLight.target.updateMatrixWorld();
-      
-      updateDayNight(dt);
-      updateInteraction();
-      
-      // Animations
-      const flicker = 0.8 + Math.sin(performance.now() * 0.015) * 0.2 + Math.random() * 0.1;
-      campLight.intensity = 3 * flicker;
-      campFire.scale.setScalar(0.9 + flicker * 0.2);
-      
-      runeMeshes.forEach((r, i) => { r.rotation.z += dt * (0.5 + i * 0.2); });
-      
-      plaqueMeshes.forEach(pm => {
-        if (!pm.collected) {
-          pm.glow.material.opacity = 0.6 + Math.sin(performance.now() * 0.003 + pm.note.x) * 0.3;
-        }
-      });
-      
-      caveA.marker.rotation.y += dt;
-      caveA.marker.position.y = 7.5 + Math.sin(performance.now() * 0.002) * 0.3;
-      caveB.marker.rotation.y += dt;
-      caveB.marker.position.y = 7.5 + Math.sin(performance.now() * 0.002 + 1) * 0.3;
-      
-      // Floating islands bob gently
-      floatingIslands.forEach((island, i) => {
-        island.mesh.position.y = island.y + Math.sin(performance.now() * 0.0005 + i) * 2;
-        island.top.position.y = island.topY + Math.sin(performance.now() * 0.0005 + i) * 2;
-        island.topY = island.y + radius0(island) + Math.sin(performance.now() * 0.0005 + i) * 2;
-      });
-      
-      renderer.render(scene, camera);
-    }
-    
-    function radius0(island) { return island.radius * 0.75 + 0.25; }
-    
+    // ===== Flight updates =====
     function updateOnFoot(dt) {
       const pos = controls.getObject().position;
       const speed = player.keys['ShiftLeft'] ? RUN_SPEED : WALK_SPEED;
@@ -1284,28 +1441,148 @@
       if (player.keys['KeyS']) pos.addScaledVector(forward, -speed * dt);
       if (player.keys['KeyA']) pos.addScaledVector(right, -speed * dt);
       if (player.keys['KeyD']) pos.addScaledVector(right, speed * dt);
-      
-      // Vertical: Space up, Ctrl/C down
       if (player.keys['Space']) pos.y += speed * dt;
       if (player.keys['ControlLeft'] || player.keys['KeyC']) pos.y -= speed * dt;
       
-      // Floor collision in skiff
-      const groundH = getGroundHeight(pos.x, pos.z);
-      const islandH = getIslandHeight(pos.x, pos.z);
-      const floorH = Math.max(groundH, islandH);
-      if (pos.y < floorH + SKIFF_HEIGHT) {
-        pos.y = floorH + SKIFF_HEIGHT;
-      }
+      const floorH = Math.max(getGroundHeight(pos.x, pos.z), getIslandHeight(pos.x, pos.z));
+      if (pos.y < floorH + SKIFF_HEIGHT) pos.y = floorH + SKIFF_HEIGHT;
       
-      // Ceiling
-      if (pos.y > 200) pos.y = 200;
+      if (pos.y >= CLOUD_CEILING) enterSpace();
     }
     
+    function updateSpaceFlight(dt) {
+      const pos = controls.getObject().position;
+      const boost = player.keys['ShiftLeft'];
+      const speed = boost ? SPACE_BOOST : SPACE_SPEED;
+      
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(controls.getObject().quaternion);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(controls.getObject().quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(controls.getObject().quaternion);
+      
+      if (player.keys['KeyW']) pos.addScaledVector(forward, speed * dt);
+      if (player.keys['KeyS']) pos.addScaledVector(forward, -speed * dt);
+      if (player.keys['KeyA']) pos.addScaledVector(right, -speed * dt);
+      if (player.keys['KeyD']) pos.addScaledVector(right, speed * dt);
+      if (player.keys['Space']) pos.addScaledVector(up, speed * dt);
+      if (player.keys['ControlLeft'] || player.keys['KeyC']) pos.addScaledVector(up, -speed * dt);
+      
+      const r = pos.length();
+      if (r > SPACE_RADIUS) {
+        pos.setLength(SPACE_RADIUS);
+        if (spaceWarnCooldown <= 0) {
+          toast('The lane curves you back toward the system.');
+          spaceWarnCooldown = 5;
+        }
+      }
+    }
+    
+    // ===== Main loop =====
+    const clock = new THREE.Clock();
+    
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      
+      if (seamCooldown > 0) seamCooldown -= dt;
+      if (inCaveCooldown > 0) inCaveCooldown -= dt;
+      if (spaceWarnCooldown > 0) spaceWarnCooldown -= dt;
+      
+      const pos = controls.getObject().position;
+      const active = controls.isLocked && !gameState.dialogOpen && !gameState.chartbookOpen && !noteReaderEl.classList.contains('visible');
+      
+      if (active) {
+        if (mode === 'space') updateSpaceFlight(dt);
+        else if (gameState.inSkiff) updateSkiffFlight(dt);
+        else updateOnFoot(dt);
+      }
+      
+      // Skiff visual follows player
+      if (gameState.inSkiff) {
+        skiffGroup.position.copy(pos);
+        skiffGroup.position.y -= SKIFF_HEIGHT - 0.5;
+        const euler = new THREE.Euler().setFromQuaternion(controls.getObject().quaternion, 'YXZ');
+        skiffGroup.rotation.set(0, euler.y, 0);
+      }
+      
+      if (mode === 'surface') {
+        const cfg = worldConfigs[currentWorldKey];
+        
+        // Gravity & ground collision (on foot only)
+        if (!gameState.inSkiff) {
+          player.velocity.y -= GRAVITY * dt;
+          pos.y += player.velocity.y * dt;
+          const floorH = Math.max(getGroundHeight(pos.x, pos.z), getIslandHeight(pos.x, pos.z));
+          if (pos.y <= floorH + EYE_HEIGHT) {
+            pos.y = floorH + EYE_HEIGHT;
+            player.velocity.y = 0;
+            player.onGround = true;
+          } else {
+            player.onGround = false;
+          }
+        }
+        
+        // World bounds
+        if (cfg.wrap) {
+          const s = cfg.size;
+          if (pos.x > s) pos.x -= s * 2;
+          if (pos.x < -s) pos.x += s * 2;
+          if (pos.z > s) pos.z -= s * 2;
+          if (pos.z < -s) pos.z += s * 2;
+          checkLoopSeam(pos);
+        } else {
+          const lim = cfg.size - 2;
+          pos.x = THREE.MathUtils.clamp(pos.x, -lim, lim);
+          pos.z = THREE.MathUtils.clamp(pos.z, -lim, lim);
+        }
+        
+        updateTether();
+        
+        // Sun shadow follows player
+        sunLight.target.position.copy(pos);
+        sunLight.target.updateMatrixWorld();
+        
+        updateDayNight(dt);
+      } else {
+        for (const p of spacePlanets) p.mesh.rotation.y += dt * 0.05;
+      }
+      
+      updateInteraction();
+      
+      // World animations (surface only)
+      if (mode === 'surface') {
+        const t = performance.now();
+        if (worldRefs.campLight) {
+          const flicker = 0.8 + Math.sin(t * 0.015) * 0.2 + Math.random() * 0.1;
+          worldRefs.campLight.intensity = 3 * flicker;
+          worldRefs.campFire.scale.setScalar(0.9 + flicker * 0.2);
+        }
+        worldRefs.runes.forEach((r, i) => { r.rotation.z += dt * (0.5 + i * 0.2); });
+        plaqueMeshes.forEach(pm => {
+          if (!pm.collected && pm.glow) pm.glow.material.opacity = 0.6 + Math.sin(t * 0.003 + pm.notePos.x) * 0.3;
+        });
+        caves.forEach((c, i) => {
+          c.marker.rotation.y += dt;
+          c.marker.position.y = c.markerBaseY + Math.sin(t * 0.002 + i) * 0.3;
+        });
+        islandList.forEach(is => {
+          const off = Math.sin(t * 0.0005 + is.phase) * 1.5;
+          is.mesh.position.y = is.baseY + off;
+          is.top.position.y = is.topBaseY + off;
+          is.topY = is.topBaseY + off + 0.25;
+        });
+      }
+      
+      renderer.render(scene, camera);
+    }
+    
+    // ===== Init =====
+    buildWorld('loop');
+    buildSpace();
     animate();
     
     console.log('%c MANIFOLD ', 'background: #d4a853; color: #1a1a2e; font-size: 20px; padding: 10px;');
     console.log('A web prototype. Nothing here is the size it looks.');
-    console.log('F — Skiff · T — Tether · Tab — Chartbook · E — interact');
+    console.log('F — Skiff · Fly above the clouds → space · E — land · L — Slip lane · T — Tether · Tab — Chartbook');
     
   </script>
 </body>
