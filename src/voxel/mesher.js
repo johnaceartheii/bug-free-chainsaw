@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { B, BLOCKS, tileUV } from '../blocks.js';
-import { CHUNK_SIZE } from './world.js';
 
 const FACES = [
   {
@@ -66,12 +65,14 @@ function faceTile(blockDef, dir) {
   return blockDef.side;
 }
 
-// Opaque blocks hide neighbouring faces; air, water and glass do not.
-function isOpaque(id) {
-  return id !== B.AIR && id !== B.WATER && id !== B.GLASS;
+// Opaque blocks hide neighbouring faces; air, liquids and glass do not.
+export function isOpaque(id) {
+  return id !== B.AIR && id !== B.WATER && id !== B.LAVA && id !== B.GLASS;
 }
 
-export function buildGeometry(world, bounds, waterPass) {
+// Builds geometry for a 3D bounds region.
+// liquidId === null -> solid pass; otherwise renders only that liquid block type.
+export function buildGeometry(world, bounds, liquidId = null) {
   const { x0, x1, y0, y1, z0, z1 } = bounds;
   const positions = [];
   const uvs = [];
@@ -82,14 +83,16 @@ export function buildGeometry(world, bounds, waterPass) {
     for (let z = z0; z < z1; z++) {
       for (let y = y0; y < y1; y++) {
         const id = world.getBlock(x, y, z);
-        if (waterPass ? id !== B.WATER : id === B.AIR || id === B.WATER) continue;
+        if (liquidId !== null) {
+          if (id !== liquidId) continue;
+        } else if (id === B.AIR || id === B.WATER || id === B.LAVA) continue;
         const def = BLOCKS[id];
 
         for (const face of FACES) {
-          if (y + face.dir[1] < 0) continue; // never render the bedrock floor
+          if (y + face.dir[1] < 0) continue; // never render the bottom of the world
           const nId = world.getBlock(x + face.dir[0], y + face.dir[1], z + face.dir[2]);
           let visible;
-          if (waterPass) visible = !isOpaque(nId) && nId !== B.WATER;
+          if (liquidId !== null) visible = !isOpaque(nId) && nId !== liquidId;
           else visible = !(isOpaque(id) && isOpaque(nId)) && !(id === B.GLASS && nId === B.GLASS);
           if (!visible) continue;
 
@@ -111,68 +114,4 @@ export function buildGeometry(world, bounds, waterPass) {
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
-}
-
-export class ChunkManager {
-  constructor(world, scene, atlas) {
-    this.world = world;
-    this.atlas = atlas;
-    this.group = new THREE.Group();
-    this.chunks = new Map();
-    scene.add(this.group);
-
-    this.solidMaterial = new THREE.MeshLambertMaterial({ map: atlas });
-    this.waterMaterial = new THREE.MeshLambertMaterial({
-      map: atlas, transparent: true, opacity: 0.65, depthWrite: false,
-    });
-
-    const count = world.size / CHUNK_SIZE;
-    for (let cx = 0; cx < count; cx++) {
-      for (let cz = 0; cz < count; cz++) this.buildChunk(cx, cz);
-    }
-  }
-
-  key(cx, cz) {
-    return `${cx},${cz}`;
-  }
-
-  buildChunk(cx, cz) {
-    const x0 = cx * CHUNK_SIZE;
-    const z0 = cz * CHUNK_SIZE;
-    const existing = this.chunks.get(this.key(cx, cz));
-    if (existing) {
-      this.group.remove(existing.solid, existing.water);
-      existing.solid.geometry.dispose();
-      if (existing.water) existing.water.geometry.dispose();
-    }
-
-    const bounds = { x0, x1: x0 + CHUNK_SIZE, y0: 0, y1: this.world.height, z0, z1: z0 + CHUNK_SIZE };
-    const solidGeo = buildGeometry(this.world, bounds, false);
-    const solid = new THREE.Mesh(solidGeo, this.solidMaterial);
-    this.group.add(solid);
-
-    const waterGeo = buildGeometry(this.world, bounds, true);
-    let water = null;
-    if (waterGeo.attributes.position.count > 0) {
-      water = new THREE.Mesh(waterGeo, this.waterMaterial);
-      water.userData.isWater = true;
-      this.group.add(water);
-    } else {
-      waterGeo.dispose();
-    }
-
-    this.chunks.set(this.key(cx, cz), { solid, water });
-  }
-
-  rebuildAround(x, z) {
-    const cx = Math.floor(x / CHUNK_SIZE);
-    const cz = Math.floor(z / CHUNK_SIZE);
-    const lx = x % CHUNK_SIZE;
-    const lz = z % CHUNK_SIZE;
-    this.buildChunk(cx, cz);
-    if (lx === 0) this.buildChunk(cx - 1, cz);
-    if (lx === CHUNK_SIZE - 1) this.buildChunk(cx + 1, cz);
-    if (lz === 0) this.buildChunk(cx, cz - 1);
-    if (lz === CHUNK_SIZE - 1) this.buildChunk(cx, cz + 1);
-  }
 }

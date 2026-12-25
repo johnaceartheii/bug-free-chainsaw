@@ -12,6 +12,10 @@ export const B = {
   BRICKS: 8,
   WATER: 9,
   PLANKS: 10,
+  SNOW: 11,
+  ICE: 12,
+  LAVA: 13,
+  OBSIDIAN: 14,
 };
 
 // Tile indices in the atlas (4x4 grid of 16px tiles)
@@ -28,6 +32,10 @@ export const TILES = {
   BRICKS: 9,
   WATER: 10,
   PLANKS: 11,
+  SNOW: 12,
+  ICE: 13,
+  LAVA: 14,
+  OBSIDIAN: 15,
 };
 
 export const BLOCKS = {
@@ -41,9 +49,13 @@ export const BLOCKS = {
   [B.BRICKS]: { name: 'Bricks', all: TILES.BRICKS, solid: true },
   [B.WATER]: { name: 'Water', all: TILES.WATER, solid: false, liquid: true },
   [B.PLANKS]: { name: 'Planks', all: TILES.PLANKS, solid: true },
+  [B.SNOW]: { name: 'Snow', all: TILES.SNOW, solid: true },
+  [B.ICE]: { name: 'Ice', all: TILES.ICE, solid: true },
+  [B.LAVA]: { name: 'Lava', all: TILES.LAVA, solid: false, liquid: true },
+  [B.OBSIDIAN]: { name: 'Obsidian', all: TILES.OBSIDIAN, solid: true },
 };
 
-export const HOTBAR = [B.DIRT, B.STONE, B.SAND, B.LOG, B.LEAVES, B.GLASS, B.BRICKS, B.PLANKS];
+export const HOTBAR = [B.DIRT, B.STONE, B.SAND, B.LOG, B.LEAVES, B.GLASS, B.BRICKS, B.PLANKS, B.SNOW, B.LAVA];
 
 function mulberry32(a) {
   return function () {
@@ -148,6 +160,32 @@ export function makeAtlas() {
     fillNoise(c, ox, oy, 0xb08a50, 0.08, rand);
     c.fillStyle = shade(0xb08a50, -0.1);
     for (let y = 0; y < TILE_SIZE; y += 4) c.fillRect(ox, oy + y, TILE_SIZE, 1);
+  });
+  drawTile(ctx, TILES.SNOW, (c, ox, oy) => fillNoise(c, ox, oy, 0xf0f4f8, 0.05, rand));
+  drawTile(ctx, TILES.ICE, (c, ox, oy) => {
+    fillNoise(c, ox, oy, 0x9ac8e0, 0.07, rand);
+    c.strokeStyle = '#cfe8f4';
+    c.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      c.beginPath();
+      c.moveTo(ox + rand() * 16, oy + rand() * 16);
+      c.lineTo(ox + rand() * 16, oy + rand() * 16);
+      c.stroke();
+    }
+  });
+  drawTile(ctx, TILES.LAVA, (c, ox, oy) => {
+    fillNoise(c, ox, oy, 0xd43a10, 0.2, rand);
+    for (let i = 0; i < 6; i++) {
+      const n = new THREE.Color(0xffb030);
+      n.offsetHSL(0, 0, (rand() - 0.5) * 0.15);
+      c.fillStyle = `#${n.getHexString()}`;
+      c.fillRect(ox + Math.floor(rand() * 14), oy + Math.floor(rand() * 14), 2 + Math.floor(rand() * 3), 2);
+    }
+  });
+  drawTile(ctx, TILES.OBSIDIAN, (c, ox, oy) => {
+    fillNoise(c, ox, oy, 0x1a1420, 0.06, rand);
+    c.fillStyle = '#3a2a4a';
+    for (let i = 0; i < 4; i++) c.fillRect(ox + Math.floor(rand() * 14), oy + Math.floor(rand() * 14), 1, 3);
   });
 
   const texture = new THREE.CanvasTexture(canvas);
