@@ -1039,7 +1039,7 @@
         crosshairEl.classList.add('skiff');
         modeIndicator.textContent = 'piloting Wren';
         locationEl.textContent = `${worldConfigs[currentWorldKey].name} — aboard Wren`;
-        toast('Wren answers. Fly above the clouds to reach space. F to land.');
+        toast('Wren answers. F — exit and explore on foot. Fly above the clouds to reach space.');
       } else {
         skiffGroup.visible = false;
         controls.getObject().position.y = Math.max(getGroundHeight(pos.x, pos.z), getIslandHeight(pos.x, pos.z)) + EYE_HEIGHT;
@@ -1214,24 +1214,29 @@
       sky.visible = true;
       scene.fog = new THREE.FogExp2(0xc9a66b, key === 'thimble' ? 0.006 : 0.0035);
       const pos = controls.getObject().position;
-      pos.set(0, 70, -cfg.size + 30);
+      const spawnZ = -cfg.size + 30;
+      const groundY = getGroundHeight(0, spawnZ);
+      pos.set(0, groundY + EYE_HEIGHT, spawnZ);
       player.velocity.set(0, 0, 0);
-      player.onGround = false;
-      gameState.inSkiff = true;
+      player.onGround = true;
+      gameState.inSkiff = false;
       skiffGroup.visible = true;
-      crosshairEl.classList.add('skiff');
-      modeIndicator.textContent = 'piloting Wren';
+      skiffGroup.position.set(4, groundY + 1, spawnZ + 4);
+      skiffGroup.rotation.set(0, 0.6, 0);
+      crosshairEl.classList.remove('skiff');
+      modeIndicator.textContent = 'on foot';
       locationEl.textContent = `${cfg.name} — ${cfg.type}`;
       gameState.placesVisited.add(`${cfg.name} (${cfg.type})`);
       gameState.visitedWorlds.add(key);
       flashSeam(true);
       const msgs = {
-        loop: 'Descent seam — The Loop. The valley repeats; the only way out is up.',
-        tern: 'Descent seam — Tern. Five hours around, four minutes through.',
-        thimble: 'Descent seam — Thimble. It looked planet-sized from orbit. You could walk around it in minutes.',
-        datum: 'The Datum. The one flat place where distances still agree.',
+        loop: 'Descent seam — The Loop. You are on foot. The valley repeats; the only way out is up.',
+        tern: 'Descent seam — Tern. You are on foot. Five hours around, four minutes through.',
+        thimble: 'Descent seam — Thimble. You are on foot. It looked planet-sized from orbit — walk around it in minutes.',
+        datum: 'The Datum. You are on foot. The one flat place where distances still agree.',
       };
-      toast(msgs[key] || `Welcome to ${cfg.name}.`);
+      toast(msgs[key] || `Welcome to ${cfg.name}. You are on foot.`);
+      toast('F — board Wren and fly. Fly above the clouds to reach space.');
     }
     
     function slipLane() {

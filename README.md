@@ -36,7 +36,7 @@ python3 -m http.server 8000
 
 The game **begins in orbit** of the Meridian star system, piloting the survey ship Wren. The HUD compass shows your live heading and a needle pointing north.
 
-1. Fly to a planet in space and press **E** to land (descent seam)
+1. Fly to a planet in space and press **E** to land (descent seam) — you arrive **on foot**, with Wren parked beside you; press **F** to board again
 2. Explore the world on foot, or board the Skiff (**F**)
 3. Fly above the cloud ceiling → **sky seam** → back to space
 4. Press **L** in space to take a **Slip lane** to a new star system (planets rearrange)
