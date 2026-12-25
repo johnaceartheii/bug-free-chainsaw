@@ -11,23 +11,21 @@ function hash2(x, z) {
   return s - Math.floor(s);
 }
 
-export class VoxelWorld {
-  constructor(seed = 1) {
-    this.size = WORLD_SIZE;
-    this.height = WORLD_HEIGHT;
-    this.seed = seed;
-    this.blocks = new Uint8Array(this.size * this.height * this.size);
-    this.heightMap = new Int16Array(this.size * this.size);
-    this.noise = new ImprovedNoise();
-    this.generate();
+// Shared block storage for any voxel world shape (flat terrain, planets, ...)
+export class BlockWorld {
+  constructor(sx, sy, sz) {
+    this.sx = sx;
+    this.sy = sy;
+    this.sz = sz;
+    this.blocks = new Uint8Array(sx * sy * sz);
   }
 
   index(x, y, z) {
-    return x + z * this.size + y * this.size * this.size;
+    return x + z * this.sx + y * this.sx * this.sz;
   }
 
   inBounds(x, y, z) {
-    return x >= 0 && x < this.size && z >= 0 && z < this.size && y >= 0 && y < this.height;
+    return x >= 0 && x < this.sx && y >= 0 && y < this.sy && z >= 0 && z < this.sz;
   }
 
   getBlock(x, y, z) {
@@ -43,6 +41,19 @@ export class VoxelWorld {
   isSolid(x, y, z) {
     const b = this.getBlock(x, y, z);
     return b !== B.AIR && b !== B.WATER;
+  }
+}
+
+export class VoxelWorld extends BlockWorld {
+  constructor(seed = 1) {
+    super(WORLD_SIZE, WORLD_HEIGHT, WORLD_SIZE);
+    this.size = WORLD_SIZE;
+    this.height = WORLD_HEIGHT;
+    this.seed = seed;
+    this.bedrockY = 0;
+    this.heightMap = new Int16Array(this.size * this.size);
+    this.noise = new ImprovedNoise();
+    this.generate();
   }
 
   getHeight(x, z) {
@@ -70,7 +81,6 @@ export class VoxelWorld {
         }
         for (let y = h + 1; y <= SEA_LEVEL; y++) this.setBlock(x, y, z, B.WATER);
 
-        // Trees
         if (h > SEA_LEVEL + 2 && hash2(x, z) > 0.982 && hash2(x + 7, z + 13) > 0.5) {
           this.placeTree(x, h + 1, z);
         }
