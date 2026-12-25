@@ -72,6 +72,41 @@ export class PlanetController {
     this.group.add(mesh);
   }
 
+  // Retarget the controller at a different planet (world + mesh)
+  setWorld(world, mesh) {
+    this.world = world;
+    this.center = world.center;
+    if (this.mesh !== mesh) {
+      if (this.mesh) this.group.remove(this.mesh);
+      this.group.add(mesh);
+      this.mesh = mesh;
+    }
+    this.editor.world = world;
+  }
+
+  saveState() {
+    return {
+      pos: this.pos.clone(),
+      vel: this.vel.clone(),
+      up: this.up.clone(),
+      quat: this.camera.quaternion.clone(),
+      spawned: this.spawned,
+    };
+  }
+
+  loadState(state) {
+    if (!state) {
+      this.spawn();
+      return;
+    }
+    this.pos.copy(state.pos);
+    this.vel.copy(state.vel);
+    this.up.copy(state.up);
+    this.camera.quaternion.copy(state.quat);
+    this.spawned = state.spawned;
+    this.syncCamera();
+  }
+
   rebuildMesh() {
     if (!this.mesh) return;
     const geo = buildGeometry(this.world, {
