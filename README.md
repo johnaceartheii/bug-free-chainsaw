@@ -52,6 +52,12 @@ In space you sit in Wren's cockpit — the hull, nose, and wingtip navigation li
 | **Thimble** | Thimble World | Looked planet-sized from orbit (big blue sphere). On foot it's tiny — walk around it in minutes. |
 | **The Datum** | Ordinary World | Flat and honest. The one place where distances still agree. No wrap, hard edges. |
 
+## Procedural star systems
+
+- Each system is generated from a seed: the four anchor worlds plus 2–4 **procedurally generated planets**, each landable with its own terrain, palette, and geometry type
+- Planets follow **real orbital motion** around the sun, with visible orbit paths; moons orbit their planets; an asteroid belt circles the system
+- **Slip lanes (L)** regenerate the whole system — new planets, new orbits, new moons
+
 ## Graphics
 
 - Planets in space have procedurally textured surfaces (seamless noise, polar caps) and atmosphere rim glow

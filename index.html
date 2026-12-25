@@ -431,28 +431,28 @@
         name: 'The Loop', type: 'Loop World',
         size: 400, seed: 0.5, wrap: true, flat: false, waterLevel: -12,
         palette: { low: 0x4a5a3a, mid: 0x6a5a3a, high: 0x8a7a5a },
-        planetColor: 0x6a8a5a, planetSize: 30, planetPos: [450, 60, -250],
+        planetColor: 0x6a8a5a, planetSize: 30,
         features: { stone: [30, 30], camp: [-80, 60], caves: false, islands: true, plaques: [0, 1] },
       },
       tern: {
         name: 'Tern', type: 'Fold World',
         size: 400, seed: 1.7, wrap: true, flat: false,
         palette: { low: 0x5a4a3a, mid: 0x8a6a4a, high: 0xb09a6a },
-        planetColor: 0xb08a5a, planetSize: 36, planetPos: [-550, 100, 350], ring: true,
+        planetColor: 0xb08a5a, planetSize: 36, ring: true,
         features: { stone: [0, 0], camp: [-100, 80], caves: true, islands: false, plaques: [2] },
       },
       thimble: {
         name: 'Thimble', type: 'Thimble World',
         size: 80, seed: 2.9, wrap: true, flat: false,
         palette: { low: 0x3a4a6a, mid: 0x5a6a8a, high: 0x8a9aba },
-        planetColor: 0x7a9ac0, planetSize: 48, planetPos: [50, 150, -650],
+        planetColor: 0x7a9ac0, planetSize: 48,
         features: { stone: [20, 20], camp: null, caves: false, islands: false, plaques: [3] },
       },
       datum: {
         name: 'The Datum', type: 'Ordinary World',
         size: 300, seed: 4.1, wrap: false, flat: true,
         palette: { low: 0x6a6a5a, mid: 0x8a8a7a, high: 0xaaaa9a },
-        planetColor: 0xaaaa9a, planetSize: 26, planetPos: [-350, -80, -450],
+        planetColor: 0xaaaa9a, planetSize: 26,
         features: { stone: [0, 0], camp: null, caves: false, islands: false, plaques: [4] },
       },
     };
@@ -525,8 +525,12 @@
         child.traverse(o => {
           if (o.geometry) o.geometry.dispose();
           if (o.material) {
-            if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
-            else o.material.dispose();
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(m => {
+              if (m.map) m.map.dispose();
+              if (m.alphaMap) m.alphaMap.dispose();
+              m.dispose();
+            });
           }
         });
       }
@@ -837,6 +841,9 @@
     spaceGroup.visible = false;
     scene.add(spaceGroup);
     const spacePlanets = [];
+    const planetsGroup = new THREE.Group();
+    spaceGroup.add(planetsGroup);
+    let asteroidBelt = null;
     
     function makeTextSprite(text, color) {
       const canvas = document.createElement('canvas');
@@ -938,57 +945,163 @@
       sunLabel.position.set(0, 75, 0);
       spaceGroup.add(sunLabel);
       
-      for (const key of Object.keys(worldConfigs)) {
-        const cfg = worldConfigs[key];
-        const ppos = new THREE.Vector3(...cfg.planetPos);
-        const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(cfg.planetSize, 48, 24),
-          new THREE.MeshStandardMaterial({ map: makePlanetTexture(cfg), roughness: 0.9, metalness: 0.05 })
+    }
+    
+    // ===== Procedural system generation =====
+    function mulberry32(a) {
+      return function() {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+    
+    const PROC_NAMES = ['Vesper', 'Orin', 'Talos', 'Mira', 'Sable', 'Iria', 'Oren', 'Thale', 'Nym', 'Cael'];
+    
+    function generateProceduralConfig(rand, usedNames) {
+      const roll = rand();
+      let type, size, wrap, flat, caves = false;
+      if (roll < 0.3) { type = 'Loop World'; size = 400; wrap = true; flat = false; }
+      else if (roll < 0.55) { type = 'Fold World'; size = 400; wrap = true; flat = false; caves = true; }
+      else if (roll < 0.8) { type = 'Thimble World'; size = 80; wrap = true; flat = false; }
+      else { type = 'Ordinary World'; size = 300; wrap = false; flat = true; }
+      const base = new THREE.Color().setHSL(rand(), 0.35 + rand() * 0.3, 0.45);
+      const low = base.clone().multiplyScalar(0.6);
+      const high = base.clone().lerp(new THREE.Color(0xffffff), 0.35);
+      let name = PROC_NAMES[Math.floor(rand() * PROC_NAMES.length)];
+      if (usedNames.has(name)) name += ' ' + (2 + Math.floor(rand() * 7));
+      usedNames.add(name);
+      return {
+        name, type, size, seed: rand() * 100, wrap, flat,
+        palette: { low: low.getHex(), mid: base.getHex(), high: high.getHex() },
+        planetColor: base.getHex(),
+        planetSize: 20 + rand() * 30,
+        procedural: true,
+        features: { stone: [size * 0.15, size * 0.15], camp: null, caves, islands: false, plaques: [] },
+      };
+    }
+    
+    function orbitPosition(planet, angle) {
+      return new THREE.Vector3(
+        Math.cos(angle) * planet.orbitRadius,
+        planet.orbitY + Math.sin(angle) * planet.orbitRadius * planet.incline,
+        Math.sin(angle) * planet.orbitRadius
+      );
+    }
+    
+    function makeOrbitLine(planet) {
+      const pts = [];
+      for (let i = 0; i <= 128; i++) pts.push(orbitPosition(planet, i / 128 * Math.PI * 2));
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: 0x556677, transparent: true, opacity: 0.25 });
+      return new THREE.Line(geo, mat);
+    }
+    
+    function createPlanet(key, cfg, rand, isAnchor) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(cfg.planetSize, 48, 24),
+        new THREE.MeshStandardMaterial({ map: makePlanetTexture(cfg), roughness: 0.9, metalness: 0.05 })
+      );
+      const atmosphere = new THREE.Mesh(
+        new THREE.SphereGeometry(cfg.planetSize * 1.22, 48, 24),
+        new THREE.ShaderMaterial({
+          uniforms: { glowColor: { value: new THREE.Color(cfg.planetColor).lerp(new THREE.Color(0xffffff), 0.4) } },
+          vertexShader: `
+            varying vec3 vNormal;
+            void main() {
+              vNormal = normalize(normalMatrix * normal);
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 glowColor;
+            varying vec3 vNormal;
+            void main() {
+              float intensity = pow(0.65 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
+              gl_FragColor = vec4(glowColor, 1.0) * intensity;
+            }
+          `,
+          side: THREE.BackSide,
+          blending: THREE.AdditiveBlending,
+          transparent: true,
+          depthWrite: false
+        })
+      );
+      mesh.add(atmosphere);
+      if (cfg.ring || rand() < 0.25) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(cfg.planetSize * 1.4, cfg.planetSize * 1.9, 48),
+          new THREE.MeshBasicMaterial({ color: 0xd4b88a, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
         );
-        mesh.position.copy(ppos);
-        const atmosphere = new THREE.Mesh(
-          new THREE.SphereGeometry(cfg.planetSize * 1.22, 48, 24),
-          new THREE.ShaderMaterial({
-            uniforms: { glowColor: { value: new THREE.Color(cfg.planetColor).lerp(new THREE.Color(0xffffff), 0.4) } },
-            vertexShader: `
-              varying vec3 vNormal;
-              void main() {
-                vNormal = normalize(normalMatrix * normal);
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-              }
-            `,
-            fragmentShader: `
-              uniform vec3 glowColor;
-              varying vec3 vNormal;
-              void main() {
-                float intensity = pow(0.65 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
-                gl_FragColor = vec4(glowColor, 1.0) * intensity;
-              }
-            `,
-            side: THREE.BackSide,
-            blending: THREE.AdditiveBlending,
-            transparent: true,
-            depthWrite: false
-          })
-        );
-        mesh.add(atmosphere);
-        spaceGroup.add(mesh);
-        
-        if (cfg.ring) {
-          const ring = new THREE.Mesh(
-            new THREE.RingGeometry(cfg.planetSize * 1.4, cfg.planetSize * 1.9, 48),
-            new THREE.MeshBasicMaterial({ color: 0xd4b88a, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
-          );
-          ring.rotation.x = Math.PI / 2;
-          mesh.add(ring);
-        }
-        
-        const label = makeTextSprite(cfg.name, '#e8e0d0');
-        label.position.copy(ppos).add(new THREE.Vector3(0, cfg.planetSize + 22, 0));
-        spaceGroup.add(label);
-        
-        spacePlanets.push({ key, name: cfg.name, type: cfg.type, mesh, label, size: cfg.planetSize });
+        ring.rotation.x = Math.PI / 2;
+        mesh.add(ring);
       }
+      const label = makeTextSprite(cfg.name, '#e8e0d0');
+      const orbitRadius = 450 + rand() * 450;
+      const planet = {
+        key, name: cfg.name, type: cfg.type, mesh, label, size: cfg.planetSize,
+        orbitRadius,
+        orbitY: (rand() - 0.5) * 160,
+        incline: (rand() - 0.5) * 0.12,
+        orbitSpeed: 0.045 * (600 / orbitRadius) * (0.8 + rand() * 0.4),
+        angle: rand() * Math.PI * 2,
+        moons: [],
+      };
+      mesh.position.copy(orbitPosition(planet, planet.angle));
+      label.position.copy(mesh.position).add(new THREE.Vector3(0, cfg.planetSize + 22, 0));
+      planetsGroup.add(mesh, label, makeOrbitLine(planet));
+      const moonCount = isAnchor ? 1 + Math.floor(rand() * 3) : Math.floor(rand() * 3);
+      for (let i = 0; i < moonCount; i++) {
+        const moonMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(cfg.planetSize * (0.15 + rand() * 0.15), 16, 12),
+          new THREE.MeshStandardMaterial({ color: 0x9a9a92, roughness: 1 })
+        );
+        planetsGroup.add(moonMesh);
+        planet.moons.push({
+          mesh: moonMesh,
+          orbitRadius: cfg.planetSize * (2 + rand() * 2.5),
+          speed: 0.3 + rand() * 0.5,
+          angle: rand() * Math.PI * 2,
+        });
+      }
+      spacePlanets.push(planet);
+    }
+    
+    function clearPlanets() {
+      for (const key of Object.keys(worldConfigs)) {
+        if (worldConfigs[key].procedural) delete worldConfigs[key];
+      }
+      clearGroup(planetsGroup);
+      spacePlanets.length = 0;
+      asteroidBelt = null;
+    }
+    
+    function generateSystem(seed) {
+      clearPlanets();
+      const rand = mulberry32(seed);
+      for (const key of ['loop', 'tern', 'thimble', 'datum']) {
+        createPlanet(key, worldConfigs[key], rand, true);
+      }
+      const usedNames = new Set();
+      const procCount = 2 + Math.floor(rand() * 3);
+      for (let i = 0; i < procCount; i++) {
+        const key = 'proc_' + seed + '_' + i;
+        const cfg = generateProceduralConfig(rand, usedNames);
+        worldConfigs[key] = cfg;
+        createPlanet(key, cfg, rand, false);
+      }
+      asteroidBelt = new THREE.Group();
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x7a7468, roughness: 1, flatShading: true });
+      for (let i = 0; i < 60; i++) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1 + rand() * 3, 0), rockMat);
+        const a = rand() * Math.PI * 2;
+        const r = 300 + rand() * 80;
+        rock.position.set(Math.cos(a) * r, (rand() - 0.5) * 40, Math.sin(a) * r);
+        rock.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+        asteroidBelt.add(rock);
+      }
+      planetsGroup.add(asteroidBelt);
     }
     
     // ===== Player physics =====
@@ -1340,9 +1453,10 @@
         controls.getObject().lookAt(0, 0, 0);
         toast('Welcome, surveyor. You are in orbit of the Meridian system. Fly to a world and press E to land. L — Slip lane.');
       } else {
-        const cfg = worldConfigs[currentWorldKey];
-        const p = new THREE.Vector3(...cfg.planetPos);
-        controls.getObject().position.copy(p).add(new THREE.Vector3(0, cfg.planetSize * 0.5, cfg.planetSize + 90));
+        const planet = spacePlanets.find(pl => pl.key === currentWorldKey);
+        const p = planet ? planet.mesh.position.clone() : new THREE.Vector3(0, 0, 400);
+        const psize = planet ? planet.size : 30;
+        controls.getObject().position.copy(p).add(new THREE.Vector3(0, psize * 0.5, psize + 90));
         toast('Sky seam crossed — you are in space. Fly to a world and press E to land. L — Slip lane.');
       }
       player.velocity.set(0, 0, 0);
@@ -1381,7 +1495,7 @@
         thimble: 'Descent seam — Thimble. You are on foot. It looked planet-sized from orbit — walk around it in minutes.',
         datum: 'The Datum. You are on foot. The one flat place where distances still agree.',
       };
-      toast(msgs[key] || `Welcome to ${cfg.name}. You are on foot.`);
+      toast(msgs[key] || `Descent seam — ${cfg.name}, ${cfg.type}. You are on foot.`);
       toast('F — board Wren and fly. Fly above the clouds to reach space.');
     }
     
@@ -1389,20 +1503,12 @@
       if (mode !== 'space') return;
       gameState.systemCount++;
       flashSeam(true);
-      for (const p of spacePlanets) {
-        const theta = Math.random() * Math.PI * 2;
-        const phi = Math.acos(2 * Math.random() - 1);
-        const r = 450 + Math.random() * 350;
-        const np = new THREE.Vector3(
-          r * Math.sin(phi) * Math.cos(theta),
-          r * Math.cos(phi) * 0.6,
-          r * Math.sin(phi) * Math.sin(theta)
-        );
-        p.mesh.position.copy(np);
-        p.label.position.copy(np).add(new THREE.Vector3(0, p.size + 22, 0));
-      }
+      generateSystem(gameState.systemCount * 7919 + 13);
+      controls.getObject().position.set(0, 80, 320);
+      controls.getObject().lookAt(0, 0, 0);
+      player.velocity.set(0, 0, 0);
       locationEl.textContent = `System ${gameState.systemCount} — deep space`;
-      toast('Slip lane traversed. The dark carries you to a new system.');
+      toast('Slip lane traversed. A new system unfolds around another sun.');
     }
     
     // ===== Loop seam =====
@@ -1765,7 +1871,22 @@
         
         updateDayNight(dt);
       } else {
-        for (const p of spacePlanets) p.mesh.rotation.y += dt * 0.05;
+        for (const p of spacePlanets) {
+          p.angle += p.orbitSpeed * dt;
+          const ppos = orbitPosition(p, p.angle);
+          p.mesh.position.copy(ppos);
+          p.mesh.rotation.y += dt * 0.05;
+          p.label.position.copy(ppos).add(new THREE.Vector3(0, p.size + 22, 0));
+          for (const m of p.moons) {
+            m.angle += m.speed * dt;
+            m.mesh.position.set(
+              ppos.x + Math.cos(m.angle) * m.orbitRadius,
+              ppos.y + Math.sin(m.angle) * m.orbitRadius * 0.15,
+              ppos.z + Math.sin(m.angle) * m.orbitRadius
+            );
+          }
+        }
+        if (asteroidBelt) asteroidBelt.rotation.y += dt * 0.02;
       }
       
       updateInteraction();
@@ -1802,6 +1923,7 @@
     // ===== Init =====
     buildWorld('loop');
     buildSpace();
+    generateSystem(1);
     enterSpace(true);
     animate();
     
