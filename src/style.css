@@ -1,0 +1,60 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: 'Segoe UI', system-ui, sans-serif; }
+#app, #app canvas { width: 100vw; height: 100vh; display: block; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+#crosshair {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 14px; height: 14px;
+}
+#crosshair::before, #crosshair::after {
+  content: ''; position: absolute; background: rgba(255,255,255,0.8);
+}
+#crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+#crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+
+#info {
+  position: absolute; top: 1rem; left: 1rem;
+  color: rgba(255,255,255,0.75); font-size: 0.85rem; letter-spacing: 0.08em;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+}
+
+#hotbar {
+  position: absolute; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 4px;
+}
+#hotbar .slot {
+  width: 52px; height: 52px;
+  background: rgba(0,0,0,0.45); border: 2px solid rgba(255,255,255,0.25);
+  border-radius: 4px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 2px;
+}
+#hotbar .slot.selected { border-color: #ffd25a; background: rgba(255,210,90,0.15); }
+#hotbar .slot .key { font-size: 0.6rem; color: rgba(255,255,255,0.5); }
+#hotbar .slot .name { font-size: 0.58rem; color: rgba(255,255,255,0.9); text-align: center; line-height: 1.1; }
+
+#message {
+  position: absolute; top: 20%; left: 50%; transform: translateX(-50%);
+  color: #ffd25a; font-size: 1rem; letter-spacing: 0.05em;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.4s;
+  text-align: center;
+}
+#message.visible { opacity: 1; }
+
+#overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: radial-gradient(ellipse at center, #16233a 0%, #0a0f1a 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: #e8e0d0; gap: 1.25rem;
+}
+#overlay.hidden { display: none; }
+#overlay h1 { font-size: 3rem; letter-spacing: 0.4em; font-weight: 300; }
+#overlay .subtitle { font-style: italic; opacity: 0.65; margin-bottom: 1.5rem; }
+#overlay button {
+  background: transparent; border: 1px solid rgba(232,224,208,0.5); color: #e8e0d0;
+  padding: 0.9rem 2.5rem; font-size: 1rem; letter-spacing: 0.2em; cursor: pointer;
+  transition: all 0.2s;
+}
+#overlay button:hover { background: rgba(232,224,208,0.1); }
+#overlay .controls { margin-top: 2rem; font-size: 0.8rem; opacity: 0.5; text-align: center; line-height: 1.9; }
