@@ -34,11 +34,14 @@ python3 -m http.server 8000
 
 ## The core loop
 
-1. Explore a world on foot, or board the Skiff (**F**)
-2. Fly above the cloud ceiling → **sky seam** → you are in space
-3. Fly between the sun and the planets (labels show each world's name)
-4. Approach a planet → **E** to land → **descent seam** → arrive on that world
-5. Press **L** in space to take a **Slip lane** to a new star system (planets rearrange)
+The game **begins in orbit** of the Meridian star system, piloting the survey ship Wren. The HUD compass shows your live heading and a needle pointing north.
+
+1. Fly to a planet in space and press **E** to land (descent seam)
+2. Explore the world on foot, or board the Skiff (**F**)
+3. Fly above the cloud ceiling → **sky seam** → back to space
+4. Press **L** in space to take a **Slip lane** to a new star system (planets rearrange)
+
+In space you sit in Wren's cockpit — the hull, nose, and wingtip navigation lights are visible around you.
 
 ## The four worlds
 
