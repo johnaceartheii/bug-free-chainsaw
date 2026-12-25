@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { buildGeometry } from '../src/voxel/chunk.js';
 import { B } from '../src/blocks.js';
 
+const bounds = w => ({ x0: 0, x1: 16, y0: 0, y1: w.height, z0: 0, z1: 16 });
+
 let failures = 0;
 function check(name, condition) {
   console.log(`${condition ? 'PASS' : 'FAIL'}: ${name}`);
@@ -24,7 +26,7 @@ function triNormal(a, b, c) {
 
 // 1. Single block: all 6 faces outward
 const single = makeWorld((x, y, z) => (x === 0 && y === 1 && z === 0 ? B.STONE : B.AIR));
-const geo1 = buildGeometry(single, 0, 0, false);
+const geo1 = buildGeometry(single, bounds(single), false);
 check('single block has 6 faces', faceCount(geo1) === 6);
 
 const center = new THREE.Vector3(0.5, 1.5, 0.5);
@@ -43,7 +45,7 @@ check('all face normals point outward (winding fixed)', outward);
 
 // 2. Two adjacent solid blocks: shared faces culled -> 10 faces
 const pair = makeWorld((x, y, z) => (y === 1 && z === 0 && (x === 0 || x === 1) ? B.STONE : B.AIR));
-check('solid-solid interface culled (10 faces)', faceCount(buildGeometry(pair, 0, 0, false)) === 10);
+check('solid-solid interface culled (10 faces)', faceCount(buildGeometry(pair, bounds(pair), false)) === 10);
 
 // 3. Stone next to glass: interface faces rendered -> 12 faces
 const glassPair = makeWorld((x, y, z) => {
@@ -51,18 +53,18 @@ const glassPair = makeWorld((x, y, z) => {
   if (y === 1 && z === 0 && x === 1) return B.GLASS;
   return B.AIR;
 });
-check('solid-glass interface renders both faces (12 faces)', faceCount(buildGeometry(glassPair, 0, 0, false)) === 12);
+check('solid-glass interface renders both faces (12 faces)', faceCount(buildGeometry(glassPair, bounds(glassPair), false)) === 12);
 
 // 4. Glass next to glass: shared face culled -> 10 faces
 const glassGlass = makeWorld((x, y, z) => (y === 1 && z === 0 && (x === 0 || x === 1) ? B.GLASS : B.AIR));
-check('glass-glass interface culled (10 faces)', faceCount(buildGeometry(glassGlass, 0, 0, false)) === 10);
+check('glass-glass interface culled (10 faces)', faceCount(buildGeometry(glassGlass, bounds(glassGlass), false)) === 10);
 
 // 5. Bedrock floor: block at y=0 has no bottom face -> 5 faces
 const bedrock = makeWorld((x, y, z) => (x === 0 && y === 0 && z === 0 ? B.STONE : B.AIR), 1);
-check('bedrock bottom face culled (5 faces)', faceCount(buildGeometry(bedrock, 0, 0, false)) === 5);
+check('bedrock bottom face culled (5 faces)', faceCount(buildGeometry(bedrock, bounds(bedrock), false)) === 5);
 
 // 6. Computed vertex normals agree with face directions
-const geo6 = buildGeometry(single, 0, 0, false);
+const geo6 = buildGeometry(single, bounds(single), false);
 const normals = geo6.attributes.normal;
 let normalsOk = true;
 for (let f = 0; f < 6; f++) {

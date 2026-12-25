@@ -71,15 +71,16 @@ function isOpaque(id) {
   return id !== B.AIR && id !== B.WATER && id !== B.GLASS;
 }
 
-export function buildGeometry(world, x0, z0, waterPass) {
+export function buildGeometry(world, bounds, waterPass) {
+  const { x0, x1, y0, y1, z0, z1 } = bounds;
   const positions = [];
   const uvs = [];
   const indices = [];
   let vi = 0;
 
-  for (let x = x0; x < x0 + CHUNK_SIZE; x++) {
-    for (let z = z0; z < z0 + CHUNK_SIZE; z++) {
-      for (let y = 0; y < world.height; y++) {
+  for (let x = x0; x < x1; x++) {
+    for (let z = z0; z < z1; z++) {
+      for (let y = y0; y < y1; y++) {
         const id = world.getBlock(x, y, z);
         if (waterPass ? id !== B.WATER : id === B.AIR || id === B.WATER) continue;
         const def = BLOCKS[id];
@@ -145,11 +146,12 @@ export class ChunkManager {
       if (existing.water) existing.water.geometry.dispose();
     }
 
-    const solidGeo = buildGeometry(this.world, x0, z0, false);
+    const bounds = { x0, x1: x0 + CHUNK_SIZE, y0: 0, y1: this.world.height, z0, z1: z0 + CHUNK_SIZE };
+    const solidGeo = buildGeometry(this.world, bounds, false);
     const solid = new THREE.Mesh(solidGeo, this.solidMaterial);
     this.group.add(solid);
 
-    const waterGeo = buildGeometry(this.world, x0, z0, true);
+    const waterGeo = buildGeometry(this.world, bounds, true);
     let water = null;
     if (waterGeo.attributes.position.count > 0) {
       water = new THREE.Mesh(waterGeo, this.waterMaterial);
