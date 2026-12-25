@@ -66,7 +66,12 @@ function faceTile(blockDef, dir) {
   return blockDef.side;
 }
 
-function buildGeometry(world, x0, z0, waterPass) {
+// Opaque blocks hide neighbouring faces; air, water and glass do not.
+function isOpaque(id) {
+  return id !== B.AIR && id !== B.WATER && id !== B.GLASS;
+}
+
+export function buildGeometry(world, x0, z0, waterPass) {
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -80,10 +85,11 @@ function buildGeometry(world, x0, z0, waterPass) {
         const def = BLOCKS[id];
 
         for (const face of FACES) {
+          if (y + face.dir[1] < 0) continue; // never render the bedrock floor
           const nId = world.getBlock(x + face.dir[0], y + face.dir[1], z + face.dir[2]);
           let visible;
-          if (waterPass) visible = nId === B.AIR;
-          else visible = nId === B.AIR || nId === B.WATER;
+          if (waterPass) visible = !isOpaque(nId) && nId !== B.WATER;
+          else visible = !(isOpaque(id) && isOpaque(nId)) && !(id === B.GLASS && nId === B.GLASS);
           if (!visible) continue;
 
           const uv = tileUV(faceTile(def, face.dir));
@@ -91,7 +97,7 @@ function buildGeometry(world, x0, z0, waterPass) {
             positions.push(x + corner.pos[0], y + corner.pos[1], z + corner.pos[2]);
             uvs.push(uv.u0 + corner.uv[0] * (uv.u1 - uv.u0), uv.v0 + corner.uv[1] * (uv.v1 - uv.v0));
           }
-          indices.push(vi, vi + 2, vi + 1, vi + 2, vi + 3, vi + 1);
+          indices.push(vi, vi + 1, vi + 2, vi + 2, vi + 1, vi + 3);
           vi += 4;
         }
       }
