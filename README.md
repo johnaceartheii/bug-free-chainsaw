@@ -52,6 +52,12 @@ In space you sit in Wren's cockpit — the hull, nose, and wingtip navigation li
 | **Thimble** | Thimble World | Looked planet-sized from orbit (big blue sphere). On foot it's tiny — walk around it in minutes. |
 | **The Datum** | Ordinary World | Flat and honest. The one place where distances still agree. No wrap, hard edges. |
 
+## Graphics
+
+- Planets in space have procedurally textured surfaces (seamless noise, polar caps) and atmosphere rim glow
+- Two star layers with blue/white/amber tints and a wide solar halo
+- Surface worlds have drifting cloud decks, cratered terrain, and a central lake on The Loop
+
 ## Systems & tools
 
 - **Measure or Witness** — each world has a Benchmark Stone. MEASURE makes it ordinary (wildness falls); WITNESS keeps it wild.
