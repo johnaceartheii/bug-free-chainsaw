@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MANIFOLD — a web prototype</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #000; font-family: 'Georgia', serif; }
+    #canvas-container { width: 100vw; height: 100vh; }
+    
+    /* ===== Title screen ===== */
+    #title-screen {
+      position: fixed; inset: 0; z-index: 100;
+      background: radial-gradient(ellipse at center, #1a1a2e 0%, #0f0f1a 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: #e8e0d0; cursor: pointer; transition: opacity 1.5s ease;
+    }
+    #title-screen h1 {
+      font-size: 4rem; letter-spacing: 0.5em; font-weight: normal;
+      text-shadow: 0 0 30px rgba(232, 224, 208, 0.3);
+      margin-bottom: 1rem;
+    }
+    #title-screen .subtitle {
+      font-size: 1.1rem; font-style: italic; opacity: 0.7; margin-bottom: 3rem;
+      letter-spacing: 0.1em;
+    }
+    #title-screen .start-prompt {
+      font-size: 0.9rem; opacity: 0.5; animation: pulse 2s infinite;
+      letter-spacing: 0.2em;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 0.7; } }
+    #title-screen .controls-hint {
+      position: absolute; bottom: 2rem; font-size: 0.75rem; opacity: 0.4;
+      text-align: center; line-height: 1.8; letter-spacing: 0.05em;
+    }
+    #title-screen.hidden { opacity: 0; pointer-events: none; }
+    
+    /* ===== HUD ===== */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 8px; height: 8px; border: 1px solid rgba(255,255,255,0.4); border-radius: 50%;
+      transition: all 0.3s;
+    }
+    #crosshair.skiff { width: 20px; height: 20px; border-color: rgba(212,168,83,0.6); }
+    #compass {
+      position: absolute; top: 1.5rem; left: 50%; transform: translateX(-50%);
+      color: rgba(255,255,255,0.6); font-size: 0.8rem; letter-spacing: 0.3em;
+      text-align: center;
+    }
+    #compass .needle { color: #d4a853; }
+    #location {
+      position: absolute; bottom: 1.5rem; left: 1.5rem;
+      color: rgba(255,255,255,0.5); font-size: 0.85rem; font-style: italic;
+      letter-spacing: 0.1em;
+    }
+    #stats {
+      position: absolute; bottom: 1.5rem; right: 1.5rem;
+      color: rgba(255,255,255,0.5); font-size: 0.8rem; text-align: right;
+      line-height: 1.6;
+    }
+    #stats .value { color: #d4a853; }
+    #stats .mode { color: #6a8caf; font-style: italic; }
+    #tether-readout {
+      position: absolute; bottom: 5rem; right: 1.5rem;
+      color: #d4a853; font-size: 0.85rem; text-align: right;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    #tether-readout.visible { opacity: 1; }
+    
+    /* ===== Interaction prompt ===== */
+    #prompt {
+      position: absolute; top: 60%; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.7); color: #e8e0d0; padding: 0.75rem 1.5rem;
+      border: 1px solid rgba(232,224,208,0.3); border-radius: 4px;
+      font-size: 0.9rem; letter-spacing: 0.05em; opacity: 0; transition: opacity 0.3s;
+      text-align: center; max-width: 80vw;
+    }
+    #prompt.visible { opacity: 1; }
+    #prompt kbd {
+      background: rgba(255,255,255,0.15); padding: 0.1rem 0.4rem; border-radius: 3px;
+      font-family: monospace; font-size: 0.8rem;
+    }
+    
+    /* ===== Generic modal dialog ===== */
+    #dialog {
+      position: fixed; inset: 0; z-index: 50; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.8); backdrop-filter: blur(4px);
+    }
+    #dialog.visible { display: flex; }
+    #dialog .panel {
+      background: #1a1a2e; border: 1px solid rgba(232,224,208,0.2);
+      padding: 2.5rem; max-width: 520px; text-align: center;
+      border-radius: 8px;
+    }
+    #dialog h2 { color: #e8e0d0; font-size: 1.5rem; margin-bottom: 1rem; font-weight: normal; }
+    #dialog .dialog-text {
+      color: rgba(232,224,208,0.7); font-size: 0.95rem; line-height: 1.7;
+      margin-bottom: 2rem; font-style: italic; white-space: pre-line;
+    }
+    #dialog .buttons { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+    #dialog button {
+      background: transparent; border: 1px solid rgba(232,224,208,0.4);
+      color: #e8e0d0; padding: 0.75rem 2rem; font-size: 0.9rem; cursor: pointer;
+      font-family: inherit; letter-spacing: 0.1em; transition: all 0.2s; border-radius: 4px;
+    }
+    #dialog button:hover { background: rgba(232,224,208,0.1); border-color: #e8e0d0; }
+    #dialog button.measure { border-color: #6a8caf; }
+    #dialog button.measure:hover { background: rgba(106,140,175,0.2); }
+    #dialog button.witness { border-color: #d4a853; }
+    #dialog button.witness:hover { background: rgba(212,168,83,0.2); }
+    #dialog button.close { border-color: rgba(232,224,208,0.25); }
+    
+    /* ===== Chartbook overlay ===== */
+    #chartbook {
+      position: fixed; inset: 0; z-index: 60; display: none;
+      background: rgba(20, 16, 10, 0.95); overflow-y: auto;
+      padding: 3rem;
+    }
+    #chartbook.visible { display: block; }
+    #chartbook .book-inner {
+      max-width: 800px; margin: 0 auto; color: #e8dcc0;
+    }
+    #chartbook h1 {
+      font-size: 2rem; letter-spacing: 0.3em; font-weight: normal;
+      border-bottom: 1px solid rgba(232,220,192,0.3); padding-bottom: 1rem;
+      margin-bottom: 2rem; text-align: center;
+    }
+    #chartbook .page-section { margin-bottom: 2.5rem; }
+    #chartbook .page-section h3 {
+      font-size: 1rem; letter-spacing: 0.2em; color: #d4a853;
+      margin-bottom: 1rem; font-weight: normal;
+      border-bottom: 1px solid rgba(212,168,83,0.2); padding-bottom: 0.5rem;
+    }
+    #chartbook .page-entry {
+      padding: 0.75rem 1rem; margin-bottom: 0.5rem;
+      background: rgba(232,220,192,0.05); border-left: 3px solid rgba(212,168,83,0.4);
+      font-size: 0.9rem; line-height: 1.5;
+    }
+    #chartbook .page-entry .mark { font-size: 0.75rem; letter-spacing: 0.1em; }
+    #chartbook .mark.bronze { color: #cd7f32; }
+    #chartbook .mark.silver { color: #c0c0c0; }
+    #chartbook .mark.gold { color: #d4af37; }
+    #chartbook .empty { opacity: 0.4; font-style: italic; }
+    #chartbook .close-hint {
+      text-align: center; margin-top: 2rem; opacity: 0.5; font-size: 0.85rem;
+    }
+    #chartbook .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 1rem; margin-bottom: 2rem;
+    }
+    #chartbook .stat-box {
+      background: rgba(232,220,192,0.05); padding: 1rem; text-align: center;
+      border: 1px solid rgba(232,220,192,0.1); border-radius: 4px;
+    }
+    #chartbook .stat-box .num { font-size: 1.8rem; color: #d4a853; }
+    #chartbook .stat-box .lbl { font-size: 0.75rem; opacity: 0.6; letter-spacing: 0.1em; margin-top: 0.25rem; }
+    
+    /* ===== Kestrel note reading ===== */
+    #note-reader {
+      position: fixed; inset: 0; z-index: 55; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(10, 8, 5, 0.92);
+    }
+    #note-reader.visible { display: flex; }
+    #note-reader .note-paper {
+      background: #f0e6d0; color: #2a2018; max-width: 560px; width: 90%;
+      padding: 3rem; border-radius: 2px;
+      box-shadow: 0 10px 60px rgba(0,0,0,0.5);
+      transform: rotate(-0.5deg);
+      font-family: 'Georgia', serif;
+    }
+    #note-reader .note-paper .note-header {
+      font-size: 0.75rem; letter-spacing: 0.2em; opacity: 0.6;
+      margin-bottom: 1.5rem; text-transform: uppercase;
+    }
+    #note-reader .note-paper .note-body {
+      font-size: 1.05rem; line-height: 1.9; font-style: italic;
+      white-space: pre-line;
+    }
+    #note-reader .note-paper .note-sign {
+      margin-top: 2rem; text-align: right; font-style: italic; opacity: 0.7;
+    }
+    #note-reader .note-close {
+      margin-top: 2rem; text-align: center;
+    }
+    #note-reader .note-close button {
+      background: transparent; border: 1px solid #2a2018; color: #2a2018;
+      padding: 0.5rem 2rem; cursor: pointer; font-family: inherit;
+      letter-spacing: 0.1em; font-size: 0.85rem;
+    }
+    #note-reader .note-close button:hover { background: rgba(42,32,24,0.1); }
+    
+    /* ===== Seam / transition effects ===== */
+    #seam-flash {
+      position: fixed; inset: 0; pointer-events: none; z-index: 20;
+      background: radial-gradient(ellipse at center, transparent 40%, rgba(200,180,255,0.15) 100%);
+      opacity: 0; transition: opacity 0.5s;
+    }
+    #seam-flash.active { opacity: 1; }
+    #seam-flash.fold {
+      background: radial-gradient(ellipse at center, rgba(180,160,255,0.1) 20%, rgba(120,100,200,0.3) 100%);
+    }
+    
+    /* ===== Vignette ===== */
+    #vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5;
+      background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.4) 100%);
+    }
+    
+    /* ===== Toast notifications ===== */
+    #toasts {
+      position: fixed; top: 5rem; left: 50%; transform: translateX(-50%);
+      z-index: 30; pointer-events: none; display: flex; flex-direction: column;
+      align-items: center; gap: 0.5rem;
+    }
+    .toast {
+      background: rgba(0,0,0,0.75); color: #e8e0d0; padding: 0.5rem 1.25rem;
+      border: 1px solid rgba(212,168,83,0.4); border-radius: 4px;
+      font-size: 0.85rem; letter-spacing: 0.05em;
+      animation: toast-in 0.4s ease, toast-out 0.4s ease 3s forwards;
+    }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+    @keyframes toast-out { to { opacity: 0; transform: translateY(-10px); } }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="vignette"></div>
+  <div id="seam-flash"></div>
+  
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="compass">N&nbsp;&nbsp;<span class="needle">◆</span>&nbsp;&nbsp;E</div>
+    <div id="location">The Loop — unnamed valley</div>
+    <div id="stats">
+      WILDNESS <span class="value" id="wildness-value">100</span><br>
+      <span class="mode" id="mode-indicator">on foot</span>
+    </div>
+    <div id="tether-readout">TETHER <span id="tether-length">0</span> m</div>
+  </div>
+  
+  <div id="toasts"></div>
+  <div id="prompt"></div>
+  
+  <!-- Measure/Witness & generic dialog -->
+  <div id="dialog">
+    <div class="panel">
+      <h2 id="dialog-title">A Benchmark Stone</h2>
+      <p class="dialog-text" id="dialog-text"></p>
+      <div class="buttons" id="dialog-buttons"></div>
+    </div>
+  </div>
+  
+  <!-- Chartbook -->
+  <div id="chartbook">
+    <div class="book-inner">
+      <h1>THE CHARTBOOK</h1>
+      <div class="stats-grid" id="chartbook-stats"></div>
+      <div class="page-section">
+        <h3>PLACES RECORDED</h3>
+        <div id="chartbook-places"></div>
+      </div>
+      <div class="page-section">
+        <h3>KESTREL'S FIELD NOTES</h3>
+        <div id="chartbook-notes"></div>
+      </div>
+      <div class="close-hint">Press <strong>Tab</strong> to close</div>
+    </div>
+  </div>
+  
+  <!-- Kestrel note reader -->
+  <div id="note-reader">
+    <div class="note-paper">
+      <div class="note-header" id="note-header">Field Note</div>
+      <div class="note-body" id="note-body"></div>
+      <div class="note-sign">— I. Kestrel</div>
+      <div class="note-close"><button id="note-close-btn">Close</button></div>
+    </div>
+  </div>
+  
+  <div id="title-screen">
+    <h1>MANIFOLD</h1>
+    <div class="subtitle">Nothing here is the size it looks.</div>
+    <div class="start-prompt">CLICK TO BEGIN SURVEY</div>
+    <div class="controls-hint">
+      WASD — move &nbsp;·&nbsp; Mouse — look &nbsp;·&nbsp; Shift — run / boost<br>
+      Space — jump / ascend &nbsp;·&nbsp; F — Skiff &nbsp;·&nbsp; T — Tether &nbsp;·&nbsp; Tab — Chartbook<br>
+      E — interact &nbsp;·&nbsp; Esc — release cursor
+    </div>
+  </div>
+  
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+    import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
+    
+    // ===== Configuration =====
+    const WORLD_SIZE = 400;
+    const TERRAIN_SEGMENTS = 128;
+    const WALK_SPEED = 4;
+    const RUN_SPEED = 9;
+    const FLY_SPEED = 30;
+    const BOOST_SPEED = 70;
+    const JUMP_FORCE = 8;
+    const GRAVITY = 20;
+    const EYE_HEIGHT = 1.7;
+    const SKIFF_HEIGHT = 2.5;
+    
+    // ===== Renderer =====
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+    
+    // ===== Scene =====
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xc9a66b, 0.0035);
+    
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 3000);
+    
+    // ===== Controls =====
+    const controls = new PointerLockControls(camera, renderer.domElement);
+    scene.add(controls.getObject());
+    controls.getObject().position.set(0, EYE_HEIGHT + 10, -WORLD_SIZE + 20);
+    
+    // ===== Lighting =====
+    const sunLight = new THREE.DirectionalLight(0xffd9a0, 2.5);
+    sunLight.position.set(100, 80, 50);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 0.5;
+    sunLight.shadow.camera.far = 600;
+    sunLight.shadow.camera.left = -150;
+    sunLight.shadow.camera.right = 150;
+    sunLight.shadow.camera.top = 150;
+    sunLight.shadow.camera.bottom = -150;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+    
+    const ambientLight = new THREE.AmbientLight(0x404060, 0.6);
+    scene.add(ambientLight);
+    
+    const hemiLight = new THREE.HemisphereLight(0xc9a66b, 0x2a2a3a, 0.5);
+    scene.add(hemiLight);
+    
+    // ===== Sky =====
+    const skyGeometry = new THREE.SphereGeometry(2500, 32, 15);
+    const skyMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        topColor: { value: new THREE.Color(0x2a3a5a) },
+        bottomColor: { value: new THREE.Color(0xc9a66b) },
+        offset: { value: 33 },
+        exponent: { value: 0.6 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        uniform float offset;
+        uniform float exponent;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = normalize(vWorldPosition + offset).y;
+          gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      depthWrite: false
+    });
+    scene.add(new THREE.Mesh(skyGeometry, skyMaterial));
+    
+    // ===== Stars =====
+    const starsGeometry = new THREE.BufferGeometry();
+    const starsCount = 2000;
+    const starsPositions = new Float32Array(starsCount * 3);
+    for (let i = 0; i < starsCount * 3; i += 3) {
+      const r = 2000 + Math.random() * 300;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starsPositions[i] = r * Math.sin(phi) * Math.cos(theta);
+      starsPositions[i + 1] = r * Math.cos(phi);
+      starsPositions[i + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    starsGeometry.setAttribute('position', new THREE.BufferAttribute(starsPositions, 3));
+    const starsMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8 });
+    scene.add(new THREE.Points(starsGeometry, starsMaterial));
+    
+    // ===== Terrain =====
+    const noise = new ImprovedNoise();
+    
+    function terrainHeight(x, z) {
+      let h = 0;
+      h += noise.noise(x * 0.008, z * 0.008, 0.5) * 18;
+      h += noise.noise(x * 0.02, z * 0.02, 1.5) * 6;
+      h += noise.noise(x * 0.05, z * 0.05, 3.0) * 2;
+      const distFromCenter = Math.sqrt(x * x + z * z);
+      h -= Math.max(0, 30 - distFromCenter * 0.15);
+      return h;
+    }
+    
+    const terrainGeometry = new THREE.PlaneGeometry(WORLD_SIZE * 2, WORLD_SIZE * 2, TERRAIN_SEGMENTS, TERRAIN_SEGMENTS);
+    terrainGeometry.rotateX(-Math.PI / 2);
+    
+    const positions = terrainGeometry.attributes.position;
+    const colors = [];
+    const colorLow = new THREE.Color(0x4a5a3a);
+    const colorMid = new THREE.Color(0x6a5a3a);
+    const colorHigh = new THREE.Color(0x8a7a5a);
+    
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const z = positions.getZ(i);
+      const h = terrainHeight(x, z);
+      positions.setY(i, h);
+      const t = THREE.MathUtils.clamp((h + 20) / 50, 0, 1);
+      const c = colorLow.clone().lerp(colorMid, t * 2 % 1);
+      if (t > 0.5) c.lerp(colorHigh, (t - 0.5) * 2);
+      colors.push(c.r, c.g, c.b);
+    }
+    terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    terrainGeometry.computeVertexNormals();
+    
+    const terrainMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.95, metalness: 0.0
+    });
+    const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    terrain.receiveShadow = true;
+    terrain.castShadow = true;
+    
+    const terrainGroup = new THREE.Group();
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const t = terrain.clone();
+        t.position.x = dx * WORLD_SIZE * 2;
+        t.position.z = dz * WORLD_SIZE * 2;
+        terrainGroup.add(t);
+      }
+    }
+    scene.add(terrainGroup);
+    
+    // ===== Benchmark Stone =====
+    const stoneX = 30, stoneZ = 30;
+    const stoneGeometry = new THREE.CylinderGeometry(0.8, 1.2, 3, 6);
+    const stoneMaterial = new THREE.MeshStandardMaterial({ color: 0x8a8a7a, roughness: 0.9 });
+    const benchmarkStone = new THREE.Mesh(stoneGeometry, stoneMaterial);
+    benchmarkStone.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 1.5, stoneZ);
+    benchmarkStone.castShadow = true;
+    benchmarkStone.receiveShadow = true;
+    scene.add(benchmarkStone);
+    
+    const runeMaterial = new THREE.MeshBasicMaterial({ color: 0xd4a853 });
+    const runeMeshes = [];
+    for (let i = 0; i < 3; i++) {
+      const rune = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 24), runeMaterial);
+      rune.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 0.8 + i * 0.8, stoneZ);
+      rune.rotation.x = Math.PI / 2;
+      scene.add(rune);
+      runeMeshes.push(rune);
+    }
+    
+    const stoneLight = new THREE.PointLight(0xd4a853, 2, 15);
+    stoneLight.position.set(stoneX, terrainHeight(stoneX, stoneZ) + 2, stoneZ);
+    scene.add(stoneLight);
+    
+    // ===== Wayfolk Camp =====
+    const campX = -80, campZ = 60;
+    const campFire = new THREE.Mesh(
+      new THREE.ConeGeometry(0.5, 1, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff6a2a })
+    );
+    campFire.position.set(campX, terrainHeight(campX, campZ) + 0.5, campZ);
+    scene.add(campFire);
+    
+    const campLight = new THREE.PointLight(0xff6a2a, 3, 20);
+    campLight.position.set(campX, terrainHeight(campX, campZ) + 1, campZ);
+    scene.add(campLight);
+    
+    const tentMaterial = new THREE.MeshStandardMaterial({ color: 0x8a4a3a, roughness: 0.9, side: THREE.DoubleSide });
+    for (let i = 0; i < 3; i++) {
+      const tent = new THREE.Mesh(new THREE.ConeGeometry(2, 3, 4), tentMaterial);
+      const angle = (i / 3) * Math.PI * 2;
+      const tx = campX + Math.cos(angle) * 5;
+      const tz = campZ + Math.sin(angle) * 5;
+      tent.position.set(tx, terrainHeight(tx, tz) + 1.5, tz);
+      tent.rotation.y = angle;
+      tent.castShadow = true;
+      scene.add(tent);
+    }
+    
+    // ===== Fold World Cave =====
+    // Two cave mouths. Entering mouth A exits at B (short fold).
+    // Entering mouth B exits far away from A (directional fold — the long way).
+    const caveAX = -150, caveAZ = -150;
+    const caveBX = 150, caveBZ = 150;
+    const caveExitX = -50, caveExitZ = 180; // where B dumps you on return
+    
+    function createCaveMouth(x, z, color, label) {
+      const group = new THREE.Group();
+      const baseY = terrainHeight(x, z);
+      
+      // Rock arch
+      const archMat = new THREE.MeshStandardMaterial({ color: 0x5a5a4a, roughness: 1.0 });
+      const leftPost = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2, 6, 6), archMat);
+      leftPost.position.set(-2.5, 3, 0);
+      const rightPost = leftPost.clone();
+      rightPost.position.x = 2.5;
+      const topRock = new THREE.Mesh(new THREE.BoxGeometry(7, 2, 3), archMat);
+      topRock.position.set(0, 6.5, 0);
+      
+      // Dark interior
+      const darkMat = new THREE.MeshBasicMaterial({ color: 0x050505 });
+      const interior = new THREE.Mesh(new THREE.PlaneGeometry(4, 5), darkMat);
+      interior.position.set(0, 2.5, -0.5);
+      
+      // Glowing marker
+      const markerMat = new THREE.MeshBasicMaterial({ color });
+      const marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), markerMat);
+      marker.position.set(0, 7.5, 0);
+      
+      const markerLight = new THREE.PointLight(color, 1.5, 10);
+      markerLight.position.copy(marker.position);
+      
+      group.add(leftPost, rightPost, topRock, interior, marker, markerLight);
+      group.position.set(x, baseY, z);
+      group.lookAt(x * 0.5, baseY, z * 0.5); // face toward center
+      group.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+      scene.add(group);
+      
+      return { group, marker, x, z, baseY, color, label };
+    }
+    
+    const caveA = createCaveMouth(caveAX, caveAZ, 0x9a7aff, 'The Hollow Throat — north mouth');
+    const caveB = createCaveMouth(caveBX, caveBZ, 0x7aff9a, 'The Hollow Throat — south mouth');
+    
+    // Floating islands (Drift Archipelago hint)
+    const floatingIslands = [];
+    function createFloatingIsland(x, y, z, radius) {
+      const geo = new THREE.ConeGeometry(radius, radius * 1.5, 7);
+      geo.rotateX(Math.PI);
+      const mat = new THREE.MeshStandardMaterial({ 
+        color: 0x6a6a5a, roughness: 1.0, flatShading: true 
+      });
+      const island = new THREE.Mesh(geo, mat);
+      island.position.set(x, y, z);
+      island.castShadow = true;
+      island.receiveShadow = true;
+      scene.add(island);
+      
+      // Grass top
+      const topGeo = new THREE.CylinderGeometry(radius * 0.95, radius * 0.95, 0.5, 7);
+      const topMat = new THREE.MeshStandardMaterial({ color: 0x5a7a4a, roughness: 1.0 });
+      const top = new THREE.Mesh(topGeo, topMat);
+      top.position.set(x, y + radius * 0.75, z);
+      top.receiveShadow = true;
+      scene.add(top);
+      
+      floatingIslands.push({ mesh: island, top, x, y, z, radius, topY: y + radius * 0.75 + 0.25 });
+      return island;
+    }
+    
+    createFloatingIsland(-100, 60, -100, 12);
+    createFloatingIsland(120, 80, -60, 15);
+    createFloatingIsland(-60, 70, 140, 10);
+    createFloatingIsland(180, 55, 100, 13);
+    
+    // ===== Kestrel's Plaques =====
+    const kestrelNotes = [
+      {
+        id: 'k1', x: 100, z: -100,
+        title: 'Field Note 1 — The Datum',
+        body: `Day 3. The Datum holds. Distances agree with distances. I have walked the same line four times and measured the same four hundred paces each time.\n\nInspector Marrow asks for the benchmark triangle. I have closed it. The angle sum reads one hundred and eighty degrees, as it must.\n\nIt is a comfort to find ordinary things ordinary. I am not sure I should trust the comfort.`
+      },
+      {
+        id: 'k2', x: -200, z: 50,
+        title: 'Field Note 14 — The Scale Reaches',
+        body: `Day 61. A world that filled my sky from orbit. I walked its entire circumference before the sun crossed once.\n\nThe descent seam took something from me on the way down — I cannot say what. The numbers in my notebook no longer agree with the numbers in Marrow's requests.\n\nI have started writing the numbers in words.`
+      },
+      {
+        id: 'k3', x: 200, z: -50,
+        title: 'Field Note 39 — The Folds',
+        body: `Day 140. The cave was four minutes. The walk around was five hours. I have stopped timing the walks.\n\nThe Wayfolk sang to me at a camp on the dusk coast. Their song has turns in it that no map possesses. I think I understand now: the Office measured the galaxy into submission, and what pushed back is not malice but preference.\n\nThe galaxy prefers to be impossible. I am beginning to prefer it too.`
+      },
+      {
+        id: 'k4', x: 0, z: 200,
+        title: 'Field Note 71 — The Closed Country',
+        body: `Day 203. I have walked this valley eleven times. It is the same valley. It will always be the same valley.\n\nMarrow's transmissions have grown shorter. The Office is nearly out of money, nearly out of people, nearly out of the belief that anything can be fixed.\n\nI keep walking anyway. Perhaps that is what a surveyor is: someone who walks even when the map says stop.`
+      },
+      {
+        id: 'k5', x: -120, z: -200,
+        title: 'Field Note 103 — No Date',
+        body: `The numbers are gone now. I find I do not miss them.\n\nIf you are reading this, surveyor, then the lines went slack while you were still at the Datum. I am sorry. I tried to hold them.\n\nThe galaxy is not broken. It was never broken. It is only different from what we were taught to expect.\n\nGo and see it. Measure what you must. Witness what you can. Leave it better than the measuring found it — or leave it wild, and let it keep its wonder.\n\nI could not decide. Perhaps that is for you.`
+      }
+    ];
+    
+    const plaqueMeshes = [];
+    kestrelNotes.forEach((note, i) => {
+      const baseY = terrainHeight(note.x, note.z);
+      const plaque = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 1.8, 0.2),
+        new THREE.MeshStandardMaterial({ color: 0x7a7a6a, roughness: 0.9 })
+      );
+      plaque.position.set(note.x, baseY + 1.2, note.z);
+      plaque.rotation.y = Math.atan2(-note.x, -note.z);
+      plaque.castShadow = true;
+      scene.add(plaque);
+      
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0xd4a853 });
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), glowMat);
+      glow.position.set(note.x, baseY + 1.2, note.z);
+      glow.rotation.y = plaque.rotation.y;
+      glow.translateZ(0.11);
+      scene.add(glow);
+      
+      const plaqueLight = new THREE.PointLight(0xd4a853, 0.8, 6);
+      plaqueLight.position.set(note.x, baseY + 1.5, note.z);
+      scene.add(plaqueLight);
+      
+      plaqueMeshes.push({ note, plaque, glow, light: plaqueLight, collected: false });
+    });
+    
+    // ===== Skiff (Wren) =====
+    const skiffGroup = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.6, metalness: 0.3 });
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 2.5, 4, 8), hullMat);
+    hull.rotation.x = Math.PI / 2;
+    hull.castShadow = true;
+    skiffGroup.add(hull);
+    
+    const cockpitMat = new THREE.MeshStandardMaterial({ color: 0x2a3a4a, roughness: 0.2, metalness: 0.5, transparent: true, opacity: 0.7 });
+    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), cockpitMat);
+    cockpit.position.set(0, 0.5, -0.3);
+    skiffGroup.add(cockpit);
+    
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 0.7 });
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.8), wingMat);
+    wingL.position.set(-1.2, 0, 0.5);
+    const wingR = wingL.clone();
+    wingR.position.x = 1.2;
+    skiffGroup.add(wingL, wingR);
+    
+    const engineGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.3, 12),
+      new THREE.MeshBasicMaterial({ color: 0x6abfff })
+    );
+    engineGlow.position.set(0, 0, 1.6);
+    skiffGroup.add(engineGlow);
+    
+    const skiffLight = new THREE.PointLight(0x6abfff, 1, 8);
+    skiffLight.position.set(0, 0, 1.8);
+    skiffGroup.add(skiffLight);
+    
+    skiffGroup.visible = false;
+    scene.add(skiffGroup);
+    
+    // ===== Tether =====
+    const tetherPoints = [];
+    const tetherGeometry = new THREE.BufferGeometry();
+    const tetherMaterial = new THREE.LineBasicMaterial({ color: 0xd4a853, transparent: true, opacity: 0.8 });
+    const tetherLine = new THREE.Line(tetherGeometry, tetherMaterial);
+    tetherLine.frustumCulled = false;
+    scene.add(tetherLine);
+    let tetherActive = false;
+    let tetherLength = 0;
+    let lastTetherPoint = new THREE.Vector3();
+    
+    // ===== Game state =====
+    const gameState = {
+      measured: 0,
+      witnessed: 0,
+      wildness: 100,
+      inSkiff: false,
+      chartbookOpen: false,
+      dialogOpen: false,
+      notesRead: new Set(),
+      placesVisited: new Set(['The Loop — unnamed valley']),
+      stoneMeasured: false
+    };
+    
+    // ===== Player physics =====
+    const player = {
+      velocity: new THREE.Vector3(),
+      onGround: false,
+      keys: {}
+    };
+    
+    document.addEventListener('keydown', (e) => {
+      player.keys[e.code] = true;
+      handleKeyPress(e);
+    });
+    document.addEventListener('keyup', (e) => { player.keys[e.code] = false; });
+    
+    function getGroundHeight(x, z) {
+      const wrappedX = ((x + WORLD_SIZE) % (WORLD_SIZE * 2) + WORLD_SIZE * 2) % (WORLD_SIZE * 2) - WORLD_SIZE;
+      const wrappedZ = ((z + WORLD_SIZE) % (WORLD_SIZE * 2) + WORLD_SIZE * 2) % (WORLD_SIZE * 2) - WORLD_SIZE;
+      return terrainHeight(wrappedX, wrappedZ);
+    }
+    
+    // Check floating island landing
+    function getIslandHeight(x, z) {
+      for (const island of floatingIslands) {
+        const dx = x - island.x;
+        const dz = z - island.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < island.radius * 0.9) {
+          return island.topY;
+        }
+      }
+      return -Infinity;
+    }
+    
+    // ===== UI references =====
+    const promptEl = document.getElementById('prompt');
+    const dialogEl = document.getElementById('dialog');
+    const dialogTitle = document.getElementById('dialog-title');
+    const dialogText = document.getElementById('dialog-text');
+    const dialogButtons = document.getElementById('dialog-buttons');
+    const chartbookEl = document.getElementById('chartbook');
+    const noteReaderEl = document.getElementById('note-reader');
+    const crosshairEl = document.getElementById('crosshair');
+    const modeIndicator = document.getElementById('mode-indicator');
+    const tetherReadout = document.getElementById('tether-readout');
+    const tetherLengthEl = document.getElementById('tether-length');
+    const locationEl = document.getElementById('location');
+    
+    function toast(message) {
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.textContent = message;
+      document.getElementById('toasts').appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+    
+    function flashSeam(isFold = false) {
+      const flash = document.getElementById('seam-flash');
+      flash.classList.toggle('fold', isFold);
+      flash.classList.add('active');
+      setTimeout(() => flash.classList.remove('active'), 700);
+    }
+    
+    // ===== Dialog system =====
+    function openDialog(title, text, buttons) {
+      gameState.dialogOpen = true;
+      document.exitPointerLock();
+      dialogTitle.textContent = title;
+      dialogText.textContent = text;
+      dialogButtons.innerHTML = '';
+      buttons.forEach(btn => {
+        const b = document.createElement('button');
+        b.textContent = btn.label;
+        if (btn.className) b.className = btn.className;
+        b.addEventListener('click', () => { btn.action(); });
+        dialogButtons.appendChild(b);
+      });
+      dialogEl.classList.add('visible');
+    }
+    
+    function closeDialog() {
+      gameState.dialogOpen = false;
+      dialogEl.classList.remove('visible');
+      if (!gameState.chartbookOpen && !noteReaderEl.classList.contains('visible')) {
+        renderer.domElement.requestPointerLock();
+      }
+    }
+    
+    // ===== Note reader =====
+    function openNote(note) {
+      gameState.dialogOpen = true;
+      document.exitPointerLock();
+      document.getElementById('note-header').textContent = note.title;
+      document.getElementById('note-body').textContent = note.body;
+      noteReaderEl.classList.add('visible');
+      gameState.notesRead.add(note.id);
+      updateChartbook();
+    }
+    
+    function closeNote() {
+      noteReaderEl.classList.remove('visible');
+      gameState.dialogOpen = false;
+      if (!gameState.chartbookOpen && !dialogEl.classList.contains('visible')) {
+        renderer.domElement.requestPointerLock();
+      }
+    }
+    
+    document.getElementById('note-close-btn').addEventListener('click', closeNote);
+    
+    // ===== Chartbook =====
+    function updateChartbook() {
+      const statsEl = document.getElementById('chartbook-stats');
+      statsEl.innerHTML = `
+        <div class="stat-box"><div class="num">${gameState.measured}</div><div class="lbl">MEASURED</div></div>
+        <div class="stat-box"><div class="num">${gameState.witnessed}</div><div class="lbl">WITNESSED</div></div>
+        <div class="stat-box"><div class="num">${gameState.wildness}</div><div class="lbl">WILDNESS</div></div>
+        <div class="stat-box"><div class="num">${gameState.notesRead.size}/5</div><div class="lbl">KESTREL NOTES</div></div>
+      `;
+      
+      const placesEl = document.getElementById('chartbook-places');
+      if (gameState.placesVisited.size === 0) {
+        placesEl.innerHTML = '<div class="page-entry empty">No places recorded yet. Go and look at something.</div>';
+      } else {
+        placesEl.innerHTML = [...gameState.placesVisited].map(p =>
+          `<div class="page-entry">${p} <span class="mark bronze">● SKETCHED</span></div>`
+        ).join('');
+      }
+      
+      const notesEl = document.getElementById('chartbook-notes');
+      const readNotes = kestrelNotes.filter(n => gameState.notesRead.has(n.id));
+      if (readNotes.length === 0) {
+        notesEl.innerHTML = '<div class="page-entry empty">No field notes recovered. Kestrel\'s plaques are scattered across the valley.</div>';
+      } else {
+        notesEl.innerHTML = readNotes.map(n =>
+          `<div class="page-entry">${n.title} <span class="mark gold">● RECOVERED</span></div>`
+        ).join('');
+      }
+    }
+    
+    function toggleChartbook() {
+      gameState.chartbookOpen = !gameState.chartbookOpen;
+      if (gameState.chartbookOpen) {
+        document.exitPointerLock();
+        updateChartbook();
+        chartbookEl.classList.add('visible');
+      } else {
+        chartbookEl.classList.remove('visible');
+        renderer.domElement.requestPointerLock();
+      }
+    }
+    
+    // ===== Key handling =====
+    function handleKeyPress(e) {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        if (!gameState.dialogOpen) toggleChartbook();
+        return;
+      }
+      if (e.code === 'Escape') {
+        if (gameState.chartbookOpen) toggleChartbook();
+        else if (noteReaderEl.classList.contains('visible')) closeNote();
+        else if (gameState.dialogOpen) closeDialog();
+        return;
+      }
+      if (gameState.dialogOpen || gameState.chartbookOpen) return;
+      
+      if (e.code === 'KeyF') toggleSkiff();
+      if (e.code === 'KeyT') toggleTether();
+      if (e.code === 'KeyE') tryInteract();
+    }
+    
+    // ===== Skiff =====
+    function toggleSkiff() {
+      gameState.inSkiff = !gameState.inSkiff;
+      const pos = controls.getObject().position;
+      
+      if (gameState.inSkiff) {
+        skiffGroup.visible = true;
+        skiffGroup.position.copy(pos);
+        skiffGroup.position.y -= EYE_HEIGHT - SKIFF_HEIGHT;
+        controls.getObject().position.y = getGroundHeight(pos.x, pos.z) + SKIFF_HEIGHT + 3;
+        player.velocity.y = 0;
+        player.onGround = false;
+        crosshairEl.classList.add('skiff');
+        modeIndicator.textContent = 'piloting Wren';
+        locationEl.textContent = 'Aboard the Skiff — Wren';
+        toast('Wren answers. F to land.');
+        gameState.placesVisited.add('Aboard the Skiff — Wren');
+      } else {
+        skiffGroup.visible = false;
+        controls.getObject().position.y = getGroundHeight(pos.x, pos.z) + EYE_HEIGHT;
+        player.velocity.y = 0;
+        crosshairEl.classList.remove('skiff');
+        modeIndicator.textContent = 'on foot';
+        locationEl.textContent = 'The Loop — unnamed valley';
+        toast('Feet on ground.');
+      }
+    }
+    
+    // ===== Tether =====
+    function toggleTether() {
+      tetherActive = !tetherActive;
+      if (tetherActive) {
+        tetherPoints.length = 0;
+        tetherLength = 0;
+        lastTetherPoint.copy(controls.getObject().position);
+        tetherPoints.push(lastTetherPoint.clone());
+        tetherReadout.classList.add('visible');
+        toast('Tether paid out. Press T to reel in.');
+      } else {
+        tetherReadout.classList.remove('visible');
+        tetherPoints.length = 0;
+        tetherGeometry.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+        toast(`Tether reeled in. ${Math.round(tetherLength)} m paid out.`);
+      }
+    }
+    
+    function updateTether() {
+      if (!tetherActive) return;
+      const pos = controls.getObject().position;
+      const dist = pos.distanceTo(lastTetherPoint);
+      if (dist > 2) {
+        tetherLength += dist;
+        tetherPoints.push(pos.clone());
+        lastTetherPoint.copy(pos);
+        tetherLengthEl.textContent = Math.round(tetherLength);
+        
+        const positions = new Float32Array(tetherPoints.length * 3);
+        tetherPoints.forEach((p, i) => {
+          positions[i * 3] = p.x;
+          positions[i * 3 + 1] = p.y;
+          positions[i * 3 + 2] = p.z;
+        });
+        tetherGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      }
+    }
+    
+    // ===== Interaction =====
+    let currentInteraction = null;
+    
+    function tryInteract() {
+      if (currentInteraction) currentInteraction();
+    }
+    
+    function updateInteraction() {
+      if (gameState.dialogOpen || gameState.chartbookOpen) {
+        promptEl.classList.remove('visible');
+        currentInteraction = null;
+        return;
+      }
+      
+      const pos = controls.getObject().position;
+      let best = null;
+      let bestDist = Infinity;
+      
+      // Benchmark stone
+      const distStone = Math.sqrt((pos.x - stoneX) ** 2 + (pos.z - stoneZ) ** 2);
+      if (distStone < 4 && distStone < bestDist) {
+        bestDist = distStone;
+        best = () => {
+          if (gameState.stoneMeasured) {
+            openDialog('The Benchmark Stone', 'The runes burn a steady blue. This world is measured now — honest, stable, ordinary. The valley keeps its shape but has lost its strangeness.', [
+              { label: 'Close', className: 'close', action: closeDialog }
+            ]);
+          } else {
+            openDialog('A Benchmark Stone', 'The theodolite waits. Close the triangle and this valley becomes honest and measured — or leave it wild, and let it keep its secret.', [
+              { label: 'MEASURE', className: 'measure', action: () => {
+                gameState.measured++;
+                gameState.wildness = Math.max(0, gameState.wildness - 10);
+                gameState.stoneMeasured = true;
+                document.getElementById('wildness-value').textContent = gameState.wildness;
+                runeMaterial.color.set(0x6a8caf);
+                stoneLight.color.set(0x6a8caf);
+                gameState.placesVisited.add('The Benchmark Stone (measured)');
+                toast('World measured. Wildness falls.');
+                closeDialog();
+              }},
+              { label: 'WITNESS', className: 'witness', action: () => {
+                gameState.witnessed++;
+                gameState.wildness = Math.min(100, gameState.wildness + 5);
+                document.getElementById('wildness-value').textContent = gameState.wildness;
+                gameState.placesVisited.add('The Benchmark Stone (witnessed)');
+                toast('World witnessed. It stays wild.');
+                closeDialog();
+              }}
+            ]);
+          }
+        };
+      }
+      
+      // Wayfolk camp
+      const distCamp = Math.sqrt((pos.x - campX) ** 2 + (pos.z - campZ) ** 2);
+      if (distCamp < 8 && distCamp < bestDist) {
+        bestDist = distCamp;
+        best = () => {
+          openDialog('The Route Song', 'The Wayfolk hum a song of turns and landmarks — left at the standing stone, right at the standing water, onward past the singing grass. It will guide you home no matter how the geometry shifts.\n\nYou commit the song to memory.', [
+            { label: 'Listen', className: 'witness', action: () => {
+              gameState.witnessed++;
+              gameState.wildness = Math.min(100, gameState.wildness + 3);
+              document.getElementById('wildness-value').textContent = gameState.wildness;
+              gameState.placesVisited.add('The Wayfolk camp');
+              toast('Route song learned.');
+              closeDialog();
+            }}
+          ]);
+        };
+      }
+      
+      // Cave mouths
+      for (const cave of [caveA, caveB]) {
+        const dist = Math.sqrt((pos.x - cave.x) ** 2 + (pos.z - cave.z) ** 2);
+        if (dist < 5 && dist < bestDist) {
+          bestDist = dist;
+          best = () => useCave(cave);
+        }
+      }
+      
+      // Kestrel plaques
+      for (const pm of plaqueMeshes) {
+        if (pm.collected) continue;
+        const dist = Math.sqrt((pos.x - pm.note.x) ** 2 + (pos.z - pm.note.z) ** 2);
+        if (dist < 3 && dist < bestDist) {
+          bestDist = dist;
+          best = () => {
+            pm.collected = true;
+            pm.glow.visible = false;
+            pm.light.intensity = 0;
+            pm.plaque.material.color.set(0x5a5a4a);
+            openNote(pm.note);
+            toast(`Field note recovered (${gameState.notesRead.size}/5)`);
+          };
+        }
+      }
+      
+      currentInteraction = best;
+      if (best) {
+        promptEl.innerHTML = getPromptText(pos);
+        promptEl.classList.add('visible');
+      } else {
+        promptEl.classList.remove('visible');
+      }
+    }
+    
+    function getPromptText(pos) {
+      const distStone = Math.sqrt((pos.x - stoneX) ** 2 + (pos.z - stoneZ) ** 2);
+      const distCamp = Math.sqrt((pos.x - campX) ** 2 + (pos.z - campZ) ** 2);
+      if (distStone < 4) return 'A Benchmark Stone — press <kbd>E</kbd> to take a measurement';
+      if (distCamp < 8) return 'A Wayfolk camp — press <kbd>E</kbd> to listen to the route song';
+      for (const cave of [caveA, caveB]) {
+        if (Math.sqrt((pos.x - cave.x) ** 2 + (pos.z - cave.z) ** 2) < 5) {
+          return `${cave.label} — press <kbd>E</kbd> to enter the fold`;
+        }
+      }
+      for (const pm of plaqueMeshes) {
+        if (!pm.collected && Math.sqrt((pos.x - pm.note.x) ** 2 + (pos.z - pm.note.z) ** 2) < 3) {
+          return 'A field plaque — press <kbd>E</kbd> to read Kestrel\'s note';
+        }
+      }
+      return '';
+    }
+    
+    // ===== Cave fold logic =====
+    let inCaveCooldown = 0;
+    function useCave(cave) {
+      if (inCaveCooldown > 0) return;
+      inCaveCooldown = 3;
+      flashSeam(true);
+      const pos = controls.getObject().position;
+      
+      if (cave === caveA) {
+        // A → B : the short fold
+        pos.x = caveBX;
+        pos.z = caveBZ - 8;
+        pos.y = getGroundHeight(pos.x, pos.z) + (gameState.inSkiff ? SKIFF_HEIGHT : EYE_HEIGHT);
+        gameState.placesVisited.add('The Hollow Throat (folded)');
+        toast('The fold takes you in four minutes. You did not move at all.');
+      } else {
+        // B → far away : the directional fold, long way
+        pos.x = caveExitX;
+        pos.z = caveExitZ;
+        pos.y = getGroundHeight(pos.x, pos.z) + (gameState.inSkiff ? SKIFF_HEIGHT : EYE_HEIGHT);
+        gameState.placesVisited.add('The Hollow Throat (directional fold)');
+        toast('The return fold is longer. You walk for hours and arrive somewhere unexpected.');
+      }
+      player.velocity.set(0, 0, 0);
+    }
+    
+    // ===== Loop seam =====
+    let seamCooldown = 0;
+    function checkLoopSeam(pos) {
+      if (seamCooldown > 0) return;
+      const limit = WORLD_SIZE - 5;
+      if (Math.abs(pos.x) > limit || Math.abs(pos.z) > limit) {
+        flashSeam(false);
+        seamCooldown = 2;
+      }
+    }
+    
+    // ===== Title screen =====
+    const titleScreen = document.getElementById('title-screen');
+    titleScreen.addEventListener('click', () => {
+      titleScreen.classList.add('hidden');
+      renderer.domElement.requestPointerLock();
+    });
+    
+    controls.addEventListener('lock', () => titleScreen.classList.add('hidden'));
+    
+    // ===== Resize =====
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+    
+    // ===== Day/night cycle =====
+    let dayTime = 0.3;
+    const dayLength = 480;
+    
+    function updateDayNight(dt) {
+      dayTime = (dayTime + dt / dayLength) % 1;
+      const angle = dayTime * Math.PI * 2 - Math.PI / 2;
+      const sunHeight = Math.sin(angle);
+      const sunDist = 300;
+      sunLight.position.set(
+        Math.cos(angle) * sunDist,
+        sunHeight * sunDist,
+        Math.sin(angle * 0.5) * sunDist * 0.5
+      );
+      
+      const daylight = Math.max(0, sunHeight);
+      const duskFactor = 1 - Math.min(1, daylight * 3);
+      sunLight.color.setRGB(1, 0.85 - duskFactor * 0.3, 0.63 - duskFactor * 0.4);
+      sunLight.intensity = 0.2 + daylight * 2.3;
+      ambientLight.intensity = 0.15 + daylight * 0.45;
+      hemiLight.intensity = 0.2 + daylight * 0.3;
+      
+      const topDay = new THREE.Color(0x2a3a5a);
+      const topNight = new THREE.Color(0x0a0a1a);
+      const botDay = new THREE.Color(0xc9a66b);
+      const botNight = new THREE.Color(0x1a1a2a);
+      const duskBot = new THREE.Color(0xd47a4a);
+      
+      if (sunHeight > 0.1) {
+        skyMaterial.uniforms.topColor.value.copy(topNight).lerp(topDay, daylight);
+        skyMaterial.uniforms.bottomColor.value.copy(botNight).lerp(botDay, daylight);
+      } else {
+        const twilight = Math.max(0, 1 + sunHeight * 4);
+        skyMaterial.uniforms.topColor.value.copy(topNight);
+        skyMaterial.uniforms.bottomColor.value.copy(botNight).lerp(duskBot, twilight * 0.7);
+      }
+      
+      scene.fog.color.copy(skyMaterial.uniforms.bottomColor.value);
+      starsMaterial.opacity = Math.max(0, 1 - daylight * 2);
+    }
+    
+    // ===== Main loop =====
+    const clock = new THREE.Clock();
+    
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      
+      if (seamCooldown > 0) seamCooldown -= dt;
+      if (inCaveCooldown > 0) inCaveCooldown -= dt;
+      
+      const pos = controls.getObject().position;
+      const active = controls.isLocked && !gameState.dialogOpen && !gameState.chartbookOpen && !noteReaderEl.classList.contains('visible');
+      
+      if (active) {
+        if (gameState.inSkiff) {
+          updateSkiffFlight(dt);
+        } else {
+          updateOnFoot(dt);
+        }
+      }
+      
+      // Skiff visual follows player
+      if (gameState.inSkiff) {
+        skiffGroup.position.copy(pos);
+        skiffGroup.position.y -= SKIFF_HEIGHT - 0.5;
+        const euler = new THREE.Euler().setFromQuaternion(controls.getObject().quaternion, 'YXZ');
+        skiffGroup.rotation.set(0, euler.y, 0);
+      }
+      
+      // Gravity & ground collision (on foot only)
+      if (!gameState.inSkiff) {
+        player.velocity.y -= GRAVITY * dt;
+        pos.y += player.velocity.y * dt;
+        
+        const groundH = getGroundHeight(pos.x, pos.z);
+        const islandH = getIslandHeight(pos.x, pos.z);
+        const floorH = Math.max(groundH, islandH);
+        
+        if (pos.y <= floorH + EYE_HEIGHT) {
+          pos.y = floorH + EYE_HEIGHT;
+          player.velocity.y = 0;
+          player.onGround = true;
+        } else {
+          player.onGround = false;
+        }
+      }
+      
+      // Loop wrapping
+      const wrapLimit = WORLD_SIZE;
+      if (pos.x > wrapLimit) pos.x -= WORLD_SIZE * 2;
+      if (pos.x < -wrapLimit) pos.x += WORLD_SIZE * 2;
+      if (pos.z > wrapLimit) pos.z -= WORLD_SIZE * 2;
+      if (pos.z < -wrapLimit) pos.z += WORLD_SIZE * 2;
+      
+      checkLoopSeam(pos);
+      updateTether();
+      
+      // Sun shadow follows player
+      sunLight.target.position.copy(pos);
+      sunLight.target.updateMatrixWorld();
+      
+      updateDayNight(dt);
+      updateInteraction();
+      
+      // Animations
+      const flicker = 0.8 + Math.sin(performance.now() * 0.015) * 0.2 + Math.random() * 0.1;
+      campLight.intensity = 3 * flicker;
+      campFire.scale.setScalar(0.9 + flicker * 0.2);
+      
+      runeMeshes.forEach((r, i) => { r.rotation.z += dt * (0.5 + i * 0.2); });
+      
+      plaqueMeshes.forEach(pm => {
+        if (!pm.collected) {
+          pm.glow.material.opacity = 0.6 + Math.sin(performance.now() * 0.003 + pm.note.x) * 0.3;
+        }
+      });
+      
+      caveA.marker.rotation.y += dt;
+      caveA.marker.position.y = 7.5 + Math.sin(performance.now() * 0.002) * 0.3;
+      caveB.marker.rotation.y += dt;
+      caveB.marker.position.y = 7.5 + Math.sin(performance.now() * 0.002 + 1) * 0.3;
+      
+      // Floating islands bob gently
+      floatingIslands.forEach((island, i) => {
+        island.mesh.position.y = island.y + Math.sin(performance.now() * 0.0005 + i) * 2;
+        island.top.position.y = island.topY + Math.sin(performance.now() * 0.0005 + i) * 2;
+        island.topY = island.y + radius0(island) + Math.sin(performance.now() * 0.0005 + i) * 2;
+      });
+      
+      renderer.render(scene, camera);
+    }
+    
+    function radius0(island) { return island.radius * 0.75 + 0.25; }
+    
+    function updateOnFoot(dt) {
+      const pos = controls.getObject().position;
+      const speed = player.keys['ShiftLeft'] ? RUN_SPEED : WALK_SPEED;
+      const moveDir = new THREE.Vector3();
+      
+      if (player.keys['KeyW']) moveDir.z -= 1;
+      if (player.keys['KeyS']) moveDir.z += 1;
+      if (player.keys['KeyA']) moveDir.x -= 1;
+      if (player.keys['KeyD']) moveDir.x += 1;
+      
+      if (moveDir.lengthSq() > 0) {
+        moveDir.normalize();
+        moveDir.applyQuaternion(controls.getObject().quaternion);
+        moveDir.y = 0;
+        moveDir.normalize();
+        pos.x += moveDir.x * speed * dt;
+        pos.z += moveDir.z * speed * dt;
+      }
+      
+      if (player.keys['Space'] && player.onGround) {
+        player.velocity.y = JUMP_FORCE;
+        player.onGround = false;
+      }
+    }
+    
+    function updateSkiffFlight(dt) {
+      const pos = controls.getObject().position;
+      const boost = player.keys['ShiftLeft'];
+      const speed = boost ? BOOST_SPEED : FLY_SPEED;
+      
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(controls.getObject().quaternion);
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(controls.getObject().quaternion);
+      
+      if (player.keys['KeyW']) pos.addScaledVector(forward, speed * dt);
+      if (player.keys['KeyS']) pos.addScaledVector(forward, -speed * dt);
+      if (player.keys['KeyA']) pos.addScaledVector(right, -speed * dt);
+      if (player.keys['KeyD']) pos.addScaledVector(right, speed * dt);
+      
+      // Vertical: Space up, Ctrl/C down
+      if (player.keys['Space']) pos.y += speed * dt;
+      if (player.keys['ControlLeft'] || player.keys['KeyC']) pos.y -= speed * dt;
+      
+      // Floor collision in skiff
+      const groundH = getGroundHeight(pos.x, pos.z);
+      const islandH = getIslandHeight(pos.x, pos.z);
+      const floorH = Math.max(groundH, islandH);
+      if (pos.y < floorH + SKIFF_HEIGHT) {
+        pos.y = floorH + SKIFF_HEIGHT;
+      }
+      
+      // Ceiling
+      if (pos.y > 200) pos.y = 200;
+    }
+    
+    animate();
+    
+    console.log('%c MANIFOLD ', 'background: #d4a853; color: #1a1a2e; font-size: 20px; padding: 10px;');
+    console.log('A web prototype. Nothing here is the size it looks.');
+    console.log('F — Skiff · T — Tether · Tab — Chartbook · E — interact');
+    
+  </script>
+</body>
+</html>
