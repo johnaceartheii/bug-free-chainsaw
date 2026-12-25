@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { B, BLOCKS, HOTBAR } from '../blocks.js';
 import { BlockEditor } from '../voxel/editor.js';
-import { buildGeometry } from '../voxel/chunk.js';
+import { buildGeometry } from '../voxel/mesher.js';
 
 const GRAVITY = 18;
 const JUMP_VELOCITY = 6.5;
@@ -40,7 +40,7 @@ export class PlanetController {
       this.keys[e.code] = true;
       if (!this.enabled) return;
       if (e.code.startsWith('Digit')) {
-        const n = parseInt(e.code.slice(5), 10);
+        const n = e.code === 'Digit0' ? 10 : parseInt(e.code.slice(5), 10);
         if (n >= 1 && n <= this.hotbar.length) this.select(n - 1);
       }
     });
@@ -105,17 +105,32 @@ export class PlanetController {
     this.camera.quaternion.copy(state.quat);
     this.spawned = state.spawned;
     this.syncCamera();
+    this.alignToSurface();
   }
 
   rebuildMesh() {
     if (!this.mesh) return;
-    const geo = buildGeometry(this.world, {
+    const bounds = {
       x0: 0, x1: this.world.sx,
       y0: 0, y1: this.world.sy,
       z0: 0, z1: this.world.sz,
-    }, false);
+    };
     this.mesh.geometry.dispose();
-    this.mesh.geometry = geo;
+    this.mesh.geometry = buildGeometry(this.world, bounds);
+    for (const child of this.mesh.children) {
+      if (child.userData.isWater && child.userData.liquidId !== undefined) {
+        child.geometry.dispose();
+        child.geometry = buildGeometry(this.world, bounds, child.userData.liquidId);
+      }
+    }
+  }
+
+  // Rotate the camera so its up vector matches the local surface normal,
+  // keeping the player locked to the curved surface.
+  alignToSurface() {
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const rot = new THREE.Quaternion().setFromUnitVectors(camUp, this.up);
+    this.camera.quaternion.premultiply(rot);
   }
 
   spawn() {
@@ -126,6 +141,7 @@ export class PlanetController {
     this.camera.quaternion.setFromEuler(new THREE.Euler(0, 0, 0, 'YXZ'));
     this.spawned = true;
     this.syncCamera();
+    this.alignToSurface();
   }
 
   syncCamera() {
