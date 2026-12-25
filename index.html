@@ -392,20 +392,35 @@
     scene.add(sky);
     
     // ===== Stars =====
-    const starsGeometry = new THREE.BufferGeometry();
-    const starsCount = 2000;
-    const starsPositions = new Float32Array(starsCount * 3);
-    for (let i = 0; i < starsCount * 3; i += 3) {
-      const r = 2000 + Math.random() * 300;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      starsPositions[i] = r * Math.sin(phi) * Math.cos(theta);
-      starsPositions[i + 1] = r * Math.cos(phi);
-      starsPositions[i + 2] = r * Math.sin(phi) * Math.sin(theta);
+    const starMaterials = [];
+    function makeStarLayer(count, size, tinted) {
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(count * 3);
+      const col = new Float32Array(count * 3);
+      const tints = [new THREE.Color(0xffffff), new THREE.Color(0xaaccff), new THREE.Color(0xffe0b0), new THREE.Color(0xffb890)];
+      for (let i = 0; i < count; i++) {
+        const r = 2000 + Math.random() * 300;
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        pos[i * 3 + 1] = r * Math.cos(phi);
+        pos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        const c = tinted ? tints[Math.floor(Math.random() * tints.length)] : new THREE.Color(0xffffff);
+        col[i * 3] = c.r;
+        col[i * 3 + 1] = c.g;
+        col[i * 3 + 2] = c.b;
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({ size, sizeAttenuation: false, transparent: true, opacity: 0.8, vertexColors: true });
+      starMaterials.push(mat);
+      scene.add(new THREE.Points(geo, mat));
     }
-    starsGeometry.setAttribute('position', new THREE.BufferAttribute(starsPositions, 3));
-    const starsMaterial = new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, transparent: true, opacity: 0.8 });
-    scene.add(new THREE.Points(starsGeometry, starsMaterial));
+    makeStarLayer(2200, 2, true);
+    makeStarLayer(250, 3.5, true);
+    function setStarOpacity(o) {
+      starMaterials.forEach(m => { m.opacity = o; });
+    }
     
     // ===== Noise =====
     const noise = new ImprovedNoise();
@@ -414,7 +429,7 @@
     const worldConfigs = {
       loop: {
         name: 'The Loop', type: 'Loop World',
-        size: 400, seed: 0.5, wrap: true, flat: false,
+        size: 400, seed: 0.5, wrap: true, flat: false, waterLevel: -12,
         palette: { low: 0x4a5a3a, mid: 0x6a5a3a, high: 0x8a7a5a },
         planetColor: 0x6a8a5a, planetSize: 30, planetPos: [450, 60, -250],
         features: { stone: [30, 30], camp: [-80, 60], caves: false, islands: true, plaques: [0, 1] },
@@ -517,6 +532,23 @@
       }
     }
     
+    function craterHeight(x, z, cfg) {
+      let h = 0;
+      for (let i = 0; i < 6; i++) {
+        const cx = noise.noise(i * 13.7 + cfg.seed, cfg.seed, 1.1) * cfg.size * 0.8;
+        const cz = noise.noise(i * 7.3 + cfg.seed, 2.2, cfg.seed) * cfg.size * 0.8;
+        const r = 8 + (noise.noise(i * 3.1, cfg.seed, 5.5) * 0.5 + 0.5) * 18;
+        const d = Math.sqrt((x - cx) ** 2 + (z - cz) ** 2);
+        if (d < r) {
+          const t = d / r;
+          h -= 6 * (1 - t * t);
+        } else if (d < r * 1.25) {
+          h += 3 * (1 - (d - r) / (r * 0.25));
+        }
+      }
+      return h;
+    }
+    
     function terrainHeight(x, z) {
       const cfg = worldConfigs[currentWorldKey];
       if (cfg.flat) return 0;
@@ -525,6 +557,8 @@
       h += noise.noise(x * 0.008 + sd, z * 0.008 + sd, 0.5 + sd) * 18;
       h += noise.noise(x * 0.02 + sd, z * 0.02 + sd, 1.5 + sd) * 6;
       h += noise.noise(x * 0.05 + sd, z * 0.05 + sd, 3.0 + sd) * 2;
+      h += noise.noise(x * 0.12 + sd, z * 0.12 + sd, 6.0 + sd) * 0.8;
+      h += craterHeight(x, z, cfg);
       const d = Math.sqrt(x * x + z * z);
       h -= Math.max(0, 30 - d * 0.15);
       return h;
@@ -772,6 +806,30 @@
       if (f.caves) buildCaves();
       if (f.islands) buildIslands();
       if (f.plaques) buildPlaques(f.plaques);
+      
+      // Cloud deck
+      const cloudTex = makeCloudTexture();
+      cloudTex.wrapS = cloudTex.wrapT = THREE.RepeatWrapping;
+      cloudTex.repeat.set(4, 4);
+      const clouds = new THREE.Mesh(
+        new THREE.PlaneGeometry(cfg.size * 6, cfg.size * 6),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, alphaMap: cloudTex, transparent: true, opacity: 0.85, roughness: 1, depthWrite: false, side: THREE.DoubleSide })
+      );
+      clouds.rotation.x = -Math.PI / 2;
+      clouds.position.y = 85;
+      worldGroup.add(clouds);
+      worldRefs.cloudTex = cloudTex;
+      
+      // Water
+      if (cfg.waterLevel !== undefined) {
+        const water = new THREE.Mesh(
+          new THREE.PlaneGeometry(cfg.size * 6, cfg.size * 6),
+          new THREE.MeshStandardMaterial({ color: 0x2a4a6a, roughness: 0.15, metalness: 0.4, transparent: true, opacity: 0.85 })
+        );
+        water.rotation.x = -Math.PI / 2;
+        water.position.y = cfg.waterLevel;
+        worldGroup.add(water);
+      }
     }
     
     // ===== Space: sun, planets, labels =====
@@ -813,6 +871,61 @@
       return sprite;
     }
     
+    function makeCloudTexture() {
+      const s = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = s;
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const n1 = noise.noise(x / s * 6, y / s * 6, 4.2) * 0.5 + 0.5;
+          const n2 = noise.noise(x / s * 18, y / s * 18, 9.1) * 0.5 + 0.5;
+          let a = n1 * 0.7 + n2 * 0.3;
+          a = Math.min(1, Math.max(0, (a - 0.45) * 2.4));
+          const i = (y * s + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = a * 255;
+          img.data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return new THREE.CanvasTexture(canvas);
+    }
+    
+    function makePlanetTexture(cfg) {
+      const w = 256, h = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(w, h);
+      const cMid = new THREE.Color(cfg.palette.mid);
+      const cHigh = new THREE.Color(cfg.palette.high);
+      const base = new THREE.Color(cfg.planetColor);
+      const cap = new THREE.Color(0xf0f0f0);
+      const sd = cfg.seed * 10;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const angle = x / w * Math.PI * 2;
+          const nx = Math.cos(angle) * 2;
+          const ny = Math.sin(angle) * 2;
+          const n1 = noise.noise(nx + sd, ny + sd, y / h * 4 + sd) * 0.5 + 0.5;
+          const n2 = noise.noise(nx * 3 + sd, ny * 3 + sd, y / h * 12 + sd) * 0.5 + 0.5;
+          const v = n1 * 0.7 + n2 * 0.3;
+          const c = base.clone().lerp(cMid, v).lerp(cHigh, Math.max(0, v - 0.6));
+          const lat = Math.abs(y / h - 0.5) * 2;
+          if (lat > 0.85) c.lerp(cap, (lat - 0.85) / 0.15 * 0.8);
+          const i = (y * w + x) * 4;
+          img.data[i] = c.r * 255;
+          img.data[i + 1] = c.g * 255;
+          img.data[i + 2] = c.b * 255;
+          img.data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return new THREE.CanvasTexture(canvas);
+    }
+    
     function buildSpace() {
       const sunMesh = new THREE.Mesh(
         new THREE.SphereGeometry(45, 32, 16),
@@ -820,6 +933,7 @@
       );
       spaceGroup.add(sunMesh);
       spaceGroup.add(makeGlowSprite('rgba(255, 240, 180, 0.9)', 320));
+      spaceGroup.add(makeGlowSprite('rgba(255, 220, 150, 0.35)', 700));
       const sunLabel = makeTextSprite('The Meridian Sun', '#ffe9b0');
       sunLabel.position.set(0, 75, 0);
       spaceGroup.add(sunLabel);
@@ -828,10 +942,36 @@
         const cfg = worldConfigs[key];
         const ppos = new THREE.Vector3(...cfg.planetPos);
         const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(cfg.planetSize, 32, 16),
-          new THREE.MeshStandardMaterial({ color: cfg.planetColor, roughness: 0.9, metalness: 0.05 })
+          new THREE.SphereGeometry(cfg.planetSize, 48, 24),
+          new THREE.MeshStandardMaterial({ map: makePlanetTexture(cfg), roughness: 0.9, metalness: 0.05 })
         );
         mesh.position.copy(ppos);
+        const atmosphere = new THREE.Mesh(
+          new THREE.SphereGeometry(cfg.planetSize * 1.22, 48, 24),
+          new THREE.ShaderMaterial({
+            uniforms: { glowColor: { value: new THREE.Color(cfg.planetColor).lerp(new THREE.Color(0xffffff), 0.4) } },
+            vertexShader: `
+              varying vec3 vNormal;
+              void main() {
+                vNormal = normalize(normalMatrix * normal);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+              }
+            `,
+            fragmentShader: `
+              uniform vec3 glowColor;
+              varying vec3 vNormal;
+              void main() {
+                float intensity = pow(0.65 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 4.0);
+                gl_FragColor = vec4(glowColor, 1.0) * intensity;
+              }
+            `,
+            side: THREE.BackSide,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            depthWrite: false
+          })
+        );
+        mesh.add(atmosphere);
         spaceGroup.add(mesh);
         
         if (cfg.ring) {
@@ -866,11 +1006,17 @@
     
     function getGroundHeight(x, z) {
       const cfg = worldConfigs[currentWorldKey];
-      if (!cfg.wrap) return terrainHeight(x, z);
-      const s = cfg.size;
-      const wx = ((x + s) % (s * 2) + s * 2) % (s * 2) - s;
-      const wz = ((z + s) % (s * 2) + s * 2) % (s * 2) - s;
-      return terrainHeight(wx, wz);
+      let h;
+      if (!cfg.wrap) {
+        h = terrainHeight(x, z);
+      } else {
+        const s = cfg.size;
+        const wx = ((x + s) % (s * 2) + s * 2) % (s * 2) - s;
+        const wz = ((z + s) % (s * 2) + s * 2) % (s * 2) - s;
+        h = terrainHeight(wx, wz);
+      }
+      if (cfg.waterLevel !== undefined) h = Math.max(h, cfg.waterLevel);
+      return h;
     }
     
     function getIslandHeight(x, z) {
@@ -1183,7 +1329,7 @@
       spaceGroup.visible = true;
       sky.visible = false;
       scene.fog = null;
-      starsMaterial.opacity = 1;
+      setStarOpacity(1);
       gameState.inSkiff = true;
       skiffGroup.visible = true;
       crosshairEl.classList.add('skiff');
@@ -1448,7 +1594,7 @@
       }
       
       scene.fog.color.copy(skyMaterial.uniforms.bottomColor.value);
-      starsMaterial.opacity = Math.max(0, 1 - daylight * 2);
+      setStarOpacity(Math.max(0, 1 - daylight * 2));
     }
     
     // ===== Flight updates =====
@@ -1627,6 +1773,7 @@
       // World animations (surface only)
       if (mode === 'surface') {
         const t = performance.now();
+        if (worldRefs.cloudTex) worldRefs.cloudTex.offset.x += dt * 0.004;
         if (worldRefs.campLight) {
           const flicker = 0.8 + Math.sin(t * 0.015) * 0.2 + Math.random() * 0.1;
           worldRefs.campLight.intensity = 3 * flicker;
